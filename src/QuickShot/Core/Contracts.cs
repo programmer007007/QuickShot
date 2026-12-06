@@ -1,0 +1,116 @@
+using System.Drawing;
+
+namespace QuickShot.Core;
+
+// ---------------------------------------------------------------------------------------------
+// Service contracts. Every module talks to the others only through these interfaces and
+// through AppServices. Do not change a signature here without updating every implementation.
+// All UI-touching members must be called on the UI (STA) thread unless stated otherwise.
+// ---------------------------------------------------------------------------------------------
+
+public interface ISettingsService
+{
+    AppSettings Current { get; }
+    void Save();
+    /// <summary>Raised on the calling thread after Save().</summary>
+    event EventHandler? Changed;
+}
+
+public interface IHotkeyService : IDisposable
+{
+    /// <summary>Registers a system-wide hotkey. Returns false if the combination is taken or invalid.</summary>
+    bool Register(string id, HotkeyBinding binding, Action callback);
+    void Unregister(string id);
+    void UnregisterAll();
+}
+
+public interface IAutoStartService
+{
+    bool IsEnabled { get; }
+    void SetEnabled(bool enabled);
+}
+
+public interface IHistoryService
+{
+    IReadOnlyList<HistoryEntry> Entries { get; }
+    /// <summary>Adds an entry (newest first), trims to settings.HistoryLimit and persists.</summary>
+    void Add(HistoryEntry entry);
+    void Remove(HistoryEntry entry);
+    void Clear();
+    event EventHandler? Changed;
+}
+
+public interface INotificationService
+{
+    void Show(string title, string message, NotificationKind kind = NotificationKind.Info, Action? onClick = null);
+    void PlayCaptureSound();
+}
+
+public interface IOutputService
+{
+    string BuildFileName(CaptureInfo info);
+    string FileExtension { get; }
+    byte[] Encode(Image image);
+    /// <summary>Saves to settings.SaveFolder with the pattern name. Returns the full path.</summary>
+    string SaveToDefaultFolder(Image image, CaptureInfo info);
+    /// <summary>Shows a SaveFileDialog. Returns the path, or null if cancelled.</summary>
+    string? SaveAs(Image image, CaptureInfo info, IWin32Window? owner);
+    /// <summary>Saves to %TEMP%\QuickShot. Returns the full path.</summary>
+    string SaveToTemp(Image image, CaptureInfo info);
+    void CopyImageToClipboard(Image image);
+}
+
+public interface IUploadService
+{
+    /// <summary>Uploads to the configured temporary host. Safe to call from the UI thread (async).</summary>
+    Task<UploadResult> UploadAsync(Image image, CaptureInfo info, CancellationToken ct = default);
+    string ProviderDisplayName { get; }
+}
+
+public interface ICaptureService
+{
+    /// <summary>Bounding rectangle of all monitors, physical pixels.</summary>
+    Rectangle VirtualScreenBounds { get; }
+    /// <summary>Captures a screen rectangle (physical pixels). Draws the cursor when settings.IncludeCursor.</summary>
+    Bitmap CaptureRectangle(Rectangle bounds);
+    Rectangle GetMonitorBoundsAtCursor();
+    /// <summary>Foreground window bounds without the invisible DWM border, or null.</summary>
+    RegionSelection? GetForegroundWindow();
+}
+
+public interface IRegionSelector
+{
+    /// <summary>
+    /// Shows a full-screen frozen overlay over <paramref name="desktopSnapshot"/> (which covers
+    /// <paramref name="virtualBounds"/>) and lets the user pick a region. In window mode a click picks
+    /// the window under the cursor. Modal; returns null if cancelled (Esc / right click).
+    /// </summary>
+    RegionSelection? Select(Bitmap desktopSnapshot, Rectangle virtualBounds, bool windowMode);
+}
+
+public interface IEditorLauncher
+{
+    /// <summary>Opens the post-capture editor (non-modal). The editor takes ownership of <paramref name="image"/>.</summary>
+    void Open(Bitmap image, CaptureInfo info);
+}
+
+public interface IPinService
+{
+    /// <summary>Shows the image as an always-on-top borderless window. Clones the image.</summary>
+    void Pin(Image image, Rectangle? screenBounds = null);
+    void CloseAll();
+}
+
+public interface IOcrService
+{
+    bool IsAvailable { get; }
+    Task<string> RecognizeAsync(Bitmap image, CancellationToken ct = default);
+}
+
+public interface ICaptureWorkflow
+{
+    /// <summary>Runs a full capture: optional delay → capture/select → after-capture behaviour.</summary>
+    Task RunAsync(CaptureMode mode, int? delaySecondsOverride = null);
+    /// <summary>Opens an existing image file in the editor.</summary>
+    void OpenFile(string path);
+}

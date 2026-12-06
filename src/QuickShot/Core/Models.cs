@@ -1,0 +1,108 @@
+using System.Drawing;
+
+namespace QuickShot.Core;
+
+public enum ImageFormatKind { Png, Jpeg, Bmp }
+
+/// <summary>Anonymous temporary file hosts used for "copy to tmp and get the link".</summary>
+public enum UploadProviderKind
+{
+    /// <summary>litterbox.catbox.moe — temporary (1h/12h/24h/72h).</summary>
+    Litterbox,
+    /// <summary>tmpfiles.org — deleted after ~60 minutes.</summary>
+    TmpFiles,
+    /// <summary>0x0.st — retention scales with file size.</summary>
+    ZeroXZero,
+}
+
+public enum CaptureMode { Region, Window, FullScreen, ActiveMonitor, LastRegion }
+
+/// <summary>What happens right after a capture.</summary>
+public enum AfterCaptureBehavior
+{
+    /// <summary>Open the editor, which offers Save / Save As / Copy / Upload &amp; copy link / Pin.</summary>
+    OpenEditor,
+    /// <summary>Save to the default folder and copy the image to the clipboard, no window.</summary>
+    AutoSaveAndCopy,
+    /// <summary>Copy the image to the clipboard only.</summary>
+    CopyToClipboard,
+    /// <summary>Upload to the temporary host and copy the link.</summary>
+    UploadAndCopyLink,
+}
+
+public enum NotificationKind { Info, Success, Warning, Error }
+
+/// <summary>Metadata about one capture. Bounds are in physical virtual-screen pixels.</summary>
+public sealed record CaptureInfo(
+    CaptureMode Mode,
+    Rectangle Bounds,
+    DateTime Timestamp,
+    string? WindowTitle = null,
+    string? ProcessName = null);
+
+/// <summary>Result of the interactive region/window selector. Bounds are in virtual-screen coordinates.</summary>
+public sealed record RegionSelection(Rectangle Bounds, string? WindowTitle = null, string? ProcessName = null);
+
+public sealed record UploadResult(bool Success, string? Url, string? Error)
+{
+    public static UploadResult Ok(string url) => new(true, url, null);
+    public static UploadResult Fail(string error) => new(false, null, error);
+}
+
+public sealed class HistoryEntry
+{
+    public DateTime Timestamp { get; set; }
+    public string? FilePath { get; set; }
+    public string? Url { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public CaptureMode Mode { get; set; }
+    public string? WindowTitle { get; set; }
+}
+
+/// <summary>All user settings. Persisted as JSON in %AppData%\QuickShot\settings.json.</summary>
+public sealed class AppSettings
+{
+    // Output
+    public string SaveFolder { get; set; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "QuickShot");
+    /// <summary>Tokens: {yyyy} {MM} {dd} {HH} {mm} {ss} {fff} {mode} {window} {process} {w} {h} {counter}</summary>
+    public string FileNamePattern { get; set; } = "QuickShot_{yyyy}-{MM}-{dd}_{HH}-{mm}-{ss}";
+    public ImageFormatKind ImageFormat { get; set; } = ImageFormatKind.Png;
+    public int JpegQuality { get; set; } = 90;
+    public int Counter { get; set; } = 1;
+
+    // Behaviour
+    public AfterCaptureBehavior AfterCapture { get; set; } = AfterCaptureBehavior.OpenEditor;
+    public bool CopyToClipboardAfterCapture { get; set; } = false;
+    public bool IncludeCursor { get; set; } = false;
+    public int CaptureDelaySeconds { get; set; } = 0;
+    public bool PlaySound { get; set; } = true;
+    public bool ShowNotifications { get; set; } = true;
+    public bool ShowMagnifier { get; set; } = true;
+    public bool AutoStart { get; set; } = false;
+    public bool StartMinimized { get; set; } = true;
+    public bool OpenFolderAfterSave { get; set; } = false;
+    public int HistoryLimit { get; set; } = 200;
+
+    // Temporary link upload
+    public UploadProviderKind UploadProvider { get; set; } = UploadProviderKind.TmpFiles;
+    /// <summary>Litterbox only: 1h, 12h, 24h or 72h.</summary>
+    public string LitterboxExpiry { get; set; } = "24h";
+    public bool OpenLinkInBrowserAfterUpload { get; set; } = false;
+
+    // Global hotkeys (HotkeyBinding text form; empty = disabled)
+    public string HotkeyRegion { get; set; } = "Ctrl+PrintScreen";
+    public string HotkeyWindow { get; set; } = "Alt+Shift+PrintScreen";
+    public string HotkeyFullScreen { get; set; } = "PrintScreen";
+    public string HotkeyActiveMonitor { get; set; } = "Shift+PrintScreen";
+    public string HotkeyLastRegion { get; set; } = "Ctrl+Alt+PrintScreen";
+    public string HotkeyOpenMainWindow { get; set; } = "Ctrl+Alt+Shift+S";
+
+    // Editor
+    public int EditorColorArgb { get; set; } = unchecked((int)0xFFE53935);
+    public int EditorStrokeWidth { get; set; } = 4;
+
+    // State
+    public Rectangle? LastRegion { get; set; }
+}

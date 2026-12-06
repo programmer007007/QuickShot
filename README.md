@@ -1,0 +1,218 @@
+# QuickShot
+
+A fast, lightweight screenshot tool for Windows that lives in the system tray. Press a key, drag over what you want, then save it as PNG or JPG, copy it, or get a shareable temporary link. Each of these takes one click or one key.
+
+## Download & install
+
+1. Download **`QuickShot-Setup-1.0.0.exe`** from the [Releases](https://github.com/programmer007007/QuickShot/releases) page.
+2. Run it and follow the wizard. No admin rights are needed; it installs for the current user by default.
+   - Optional: **Create a desktop shortcut**
+   - Optional: **Start QuickShot when Windows starts**
+3. QuickShot starts in the tray (the blue viewfinder icon). Press **Ctrl+PrintScreen** to take your first screenshot.
+
+The installer bundles the .NET runtime, so there is nothing else to install. Uninstall from **Settings → Apps** or the Start-menu entry; this also removes the startup entry.
+
+**Requirements:** Windows 10 (1809) or newer, Windows 11, x64.
+
+---
+
+## Features
+
+### Capture modes
+| Mode | Default hotkey | What it does |
+|---|---|---|
+| **Region** | `Ctrl+PrintScreen` | Freezes the screen; drag to select an area, or click a window to capture just that window |
+| **Full screen** | `PrintScreen` | Captures all monitors at once |
+| **Active monitor** | `Shift+PrintScreen` | Captures the monitor the mouse is on |
+| **Window** | `Alt+Shift+PrintScreen` | Hover to highlight a window, click to capture it (borders are trimmed cleanly) |
+| **Repeat last region** | `Ctrl+Alt+PrintScreen` | Re-captures the exact same area as last time, with no selection needed |
+| **Open QuickShot** | `Ctrl+Alt+Shift+S` | Shows the main window |
+
+- **Delayed capture:** 3, 5 or 10 seconds, with an on-screen countdown (Esc cancels). Useful for menus and tooltips.
+- **Optional mouse cursor** in the screenshot.
+- **Multi-monitor and high-DPI aware.** Works across monitors with different scaling and captures at full physical resolution.
+- **One-click tray capture:** left-click the tray icon to start a region capture.
+
+### Selection overlay
+- The screen is frozen and dimmed; the selected area stays bright, with a live **W × H** size label.
+- **Magnifier:** 8× zoom with a pixel grid, cursor coordinates and the colour under the cursor (`#RRGGBB`).
+- **Window snapping:** hovering highlights the window under the cursor, and a single click captures it.
+- **Release to capture:** releasing the mouse finishes the selection; there is no extra confirm click.
+- **Keyboard:**
+
+  | Key | Action |
+  |---|---|
+  | Arrows | Nudge the cursor 1 px (`Shift` for 10 px) |
+  | `F` / `Space` | Capture the whole monitor |
+  | `A` | Capture all screens |
+  | `C` | Copy the colour under the cursor as hex |
+  | `M` | Toggle the magnifier |
+  | `Enter` | Confirm |
+  | `Esc` / right-click | Cancel |
+
+### Editor
+After a capture, the editor opens. It asks what you want to do, and every main action is one click or one key:
+
+| Action | Key | Description |
+|---|---|---|
+| **Save** | `Enter` / `Ctrl+S` | Saves to your screenshots folder in the selected format |
+| **PNG \| JPG** toggle | — | Sits right next to Save; JPG shows a quality picker (70–100) |
+| **Save As…** | `Ctrl+Shift+S` | Choose the folder, name and format (PNG, JPG or BMP) |
+| **Copy** | `Ctrl+C` | Copies the image to the clipboard (keeps transparency for apps that support PNG) |
+| **Get temp link** | `Ctrl+U` | Uploads to a temporary host and copies the link to the clipboard; Copy and Open buttons appear |
+| **Temp file** | `Ctrl+T` | Saves to the temp folder and copies the file path and the file itself (paste straight into Explorer or chat apps) |
+| **Pin** | `Ctrl+P` | Pins the screenshot on top of all windows |
+| **Text (OCR)** | `Ctrl+O` | Extracts the text from the image (Windows built-in OCR) and copies it |
+| **Discard** | `Esc` | Closes the editor (asks first if you have unsaved annotations) |
+
+Save, Save As and Copy close the editor automatically. Tick **Keep open** to stay in it.
+
+#### Annotation tools
+| Tool | Key | Tool | Key |
+|---|---|---|---|
+| Select / move | `V` | Pen (freehand) | `P` |
+| Rectangle | `R` | Highlighter | `H` |
+| Highlight box (filled) | `B` | Text | `T` |
+| Ellipse | `E` | Numbered steps (1, 2, 3…) | `N` |
+| Line | `L` | Blur | `U` |
+| Arrow | `A` | Pixelate | `X` |
+| Crop | `C` | | |
+
+- **Colour and size:** 8 quick colour swatches plus a custom colour picker, and an adjustable stroke size.
+- **Constrain:** hold `Shift` for perfect squares and circles, and to snap lines to 15° steps.
+- **Undo / redo:** unlimited, with `Ctrl+Z` / `Ctrl+Y`.
+- **Delete:** `Del` removes the selected annotation.
+- **Zoom & pan:**
+
+  | Input | Action |
+  |---|---|
+  | `Ctrl+wheel` | Zoom |
+  | `Ctrl+0` | Fit to window |
+  | `Ctrl+1` | 100% |
+  | Middle-drag or `Space`+drag | Pan |
+
+- **Drag out:** `Alt`+drag the image to drop it into another app as a file.
+- **Status bar:** shows the image size, zoom, format and the last saved file or link. Click it to open the file or link.
+
+### Pinned screenshots
+- **Always on top:** borderless, with a drop shadow, so you can keep a reference image beside your work.
+- **Move:** drag it anywhere.
+- **Zoom:** mouse wheel (25–400%).
+- **Transparency:** `Ctrl+wheel` (20–100%).
+- **Close:** double-click or `Esc`.
+- **Right-click menu:** Copy, Save As, Zoom 100%, Opacity, Close, Close all pins.
+
+### Temporary share links
+- **One-click upload:** uploads the screenshot to an anonymous temporary file host and puts the link on your clipboard.
+
+| Host | Link lifetime |
+|---|---|
+| **tmpfiles.org** (default) | About 60 minutes |
+| **Litterbox** (litterbox.catbox.moe) | 1 h, 12 h, 24 h or 72 h (your choice) |
+| **0x0.st** | Uploads currently disabled by the host |
+
+- **Open in browser:** optionally opens the link right after upload.
+- **History:** every link is kept in history, so you can copy it again later.
+
+> Anyone with the link can view the image until it expires. Don't upload anything sensitive.
+
+### After-capture behaviour
+Choose what happens right after you take a screenshot:
+- **Open editor:** ask to save, copy or get a link (default).
+- **Save + copy automatically:** no window at all; a notification shows the saved file.
+- **Copy to clipboard only.**
+- **Upload & copy temp link:** the fastest way to share.
+
+### Main window
+- **Capture buttons:** one click each for Region, Window, Full screen, Monitor and Last region, with their hotkeys shown.
+- **Quick options:** delay (0 / 3 / 5 / 10 s), PNG / JPG format, and the after-capture action. They are saved instantly.
+- **Recent captures:** thumbnails and links.
+  - Double-click to reopen a capture in the editor.
+  - Right-click to copy the image, path or link, get a temp link, show it in its folder, or remove it.
+- **Drag & drop:** drop any image file on the window to open it in the editor.
+- **Close to tray:** closing the window keeps QuickShot running in the tray.
+
+### Tray icon
+- **Click:** left-click starts a region capture; double-click opens the main window.
+- **Right-click menu:**
+  - every capture mode
+  - Capture with delay
+  - Open image in editor
+  - Pin image from clipboard
+  - Open screenshots folder
+  - Settings
+  - Start with Windows
+  - Exit
+
+### Settings
+- **General:**
+  - start with Windows, start minimized
+  - capture sound, notifications
+  - include cursor, magnifier
+  - copy to clipboard after every capture
+  - default delay, after-capture action
+- **Output:**
+  - **Save folder:** default `Pictures\QuickShot`.
+  - **Format:** PNG, JPG or BMP, with a JPG quality setting.
+  - **Open folder after save.**
+  - **File name pattern**, with a live preview. It defaults to `QuickShot_{yyyy}-{MM}-{dd}_{HH}-{mm}-{ss}`. Available tokens:
+
+    | Token | Meaning |
+    |---|---|
+    | `{yyyy}` `{MM}` `{dd}` `{HH}` `{mm}` `{ss}` `{fff}` | Date and time |
+    | `{mode}` | Capture mode |
+    | `{window}` | Window title |
+    | `{process}` | Process name |
+    | `{w}` `{h}` | Width and height |
+    | `{counter}` | Auto-incrementing number |
+
+- **Hotkeys:**
+  - **Change a hotkey:** click a box and press the new combination.
+  - **Clear a hotkey:** the × button, `Backspace` or `Del`.
+  - **Reset to defaults.**
+  - Duplicate combinations are flagged.
+  - If another app already uses a combination, QuickShot tells you which one.
+- **Upload:** choose the host and the link lifetime, and optionally open the link in the browser after upload.
+
+### Other
+- **Single instance:** launching QuickShot again just brings up the running copy.
+- **Notifications:** for saved files, copied links and errors. Clicking one opens the file or link.
+- **Capture sound:** a camera-shutter sound, which you can turn off.
+- **Crash-safe:** errors are logged and shown, and never take the app down.
+- **Portable data:** settings, history and logs are stored in `%AppData%\QuickShot`.
+
+### Command line
+```
+QuickShot.exe --capture region|window|fullscreen|monitor|last   # take a screenshot right away
+QuickShot.exe --minimized                                       # start in the tray
+QuickShot.exe --autostart on|off                                # enable/disable start with Windows
+```
+
+---
+
+## Building from source
+
+Requirements:
+- .NET 8 SDK
+- Inno Setup 6 or 7, for the installer
+
+```powershell
+dotnet build QuickShot.sln -c Release
+dotnet test tests/QuickShot.Tests/QuickShot.Tests.csproj
+
+# Tests + self-contained exe + installer -> artifacts\installer\QuickShot-Setup-<version>.exe
+.\build.ps1 -Version 1.0.0 -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+```
+
+### Project layout
+```
+src/QuickShot/
+  Core/       contracts, models, settings, paths, logging
+  Capture/    screen capture, window detection, selection overlay
+  Editor/     editor window, annotations, undo/redo, pins, OCR
+  Services/   settings storage, global hotkeys, autostart, history, saving, uploads, notifications
+  UI/         tray icon, main window, settings window, capture workflow
+tests/QuickShot.Tests/   xUnit tests
+installer/QuickShot.iss  Inno Setup script
+build.ps1                one-command release build
+```
