@@ -109,6 +109,8 @@ public sealed class PinForm : Form
             AddExtension = true,
             OverwritePrompt = true,
         };
+        var startFolder = _owner.Output?.GetSaveAsFolder();
+        if (startFolder is not null) dlg.InitialDirectory = startFolder;
         bool top = TopMost;
         TopMost = false;
         try
@@ -130,6 +132,7 @@ public sealed class PinForm : Form
         {
             _image.Save(dlg.FileName, ext == ".bmp" ? ImageFormat.Bmp : ImageFormat.Png);
         }
+        _owner.Output?.RememberSaveAsFolder(dlg.FileName);
     }
 
     private void SetZoom(float zoom, Point? screenAnchor)

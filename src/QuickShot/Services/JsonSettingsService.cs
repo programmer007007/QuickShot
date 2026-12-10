@@ -97,6 +97,7 @@ public sealed class JsonSettingsService : ISettingsService
         s.LitterboxExpiry = expiry is not null && LitterboxExpiries.Contains(expiry) ? expiry : defaults.LitterboxExpiry;
 
         if (string.IsNullOrWhiteSpace(s.SaveFolder)) s.SaveFolder = defaults.SaveFolder;
+        s.LastSaveAsFolder ??= string.Empty;
         if (string.IsNullOrWhiteSpace(s.FileNamePattern)) s.FileNamePattern = defaults.FileNamePattern;
         if (!Enum.IsDefined(s.ImageFormat)) s.ImageFormat = defaults.ImageFormat;
         if (!Enum.IsDefined(s.UploadProvider)) s.UploadProvider = defaults.UploadProvider;

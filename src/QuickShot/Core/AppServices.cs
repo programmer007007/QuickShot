@@ -36,7 +36,7 @@ public sealed class AppServices : IDisposable
         Upload = new UploadService(Settings, Output, History);
         Capture = new ScreenCapturer(Settings);
         RegionSelector = new RegionSelector(Settings);
-        Pins = new PinService();
+        Pins = new PinService(Output);
         Ocr = new OcrService();
         Editor = new EditorLauncher(this);
         Workflow = new CaptureWorkflow(this);

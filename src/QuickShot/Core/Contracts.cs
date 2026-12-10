@@ -55,6 +55,10 @@ public interface IOutputService
     string SaveToDefaultFolder(Image image, CaptureInfo info);
     /// <summary>Shows a SaveFileDialog. Returns the path, or null if cancelled.</summary>
     string? SaveAs(Image image, CaptureInfo info, IWin32Window? owner);
+    /// <summary>Folder a Save As dialog should start in (last Save As folder, else the save folder), or null.</summary>
+    string? GetSaveAsFolder();
+    /// <summary>Remembers the folder of <paramref name="savedFilePath"/> for the next Save As.</summary>
+    void RememberSaveAsFolder(string savedFilePath);
     /// <summary>Saves to %TEMP%\QuickShot. Returns the full path.</summary>
     string SaveToTemp(Image image, CaptureInfo info);
     void CopyImageToClipboard(Image image);

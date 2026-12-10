@@ -6,7 +6,7 @@ namespace QuickShot.Editor;
 
 /// <summary>
 /// Scrollable, zoomable view of an <see cref="EditorDocument"/> that routes mouse input to the active tool.
-/// Ctrl+wheel zooms around the cursor; middle-drag or Space+drag pans; Alt+drag raises <see cref="DragOutRequested"/>.
+/// The mouse wheel zooms around the cursor (Shift+wheel scrolls sideways); middle-drag or Space+drag pans; Alt+drag raises <see cref="DragOutRequested"/>.
 /// </summary>
 public sealed class EditorCanvas : ScrollableControl
 {
@@ -365,22 +365,18 @@ public sealed class EditorCanvas : ScrollableControl
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
-        if (ModifierKeys.HasFlag(Keys.Control))
+        // Shift+wheel scrolls horizontally; any other wheel (plain or Ctrl) zooms around the cursor.
+        if (ModifierKeys.HasFlag(Keys.Shift) && !ModifierKeys.HasFlag(Keys.Control))
         {
-            ZoomBy(e.Delta > 0 ? 1.25f : 0.8f, e.Location);
-            if (e is HandledMouseEventArgs h) h.Handled = true;
-            return;
-        }
-        if (IsEditingText) _tool.Commit();
-        if (ModifierKeys.HasFlag(Keys.Shift))
-        {
+            if (IsEditingText) _tool.Commit();
             var p = AutoScrollPosition;
             AutoScrollPosition = new Point(-p.X - e.Delta, -p.Y);
             Invalidate();
+            if (e is HandledMouseEventArgs hs) hs.Handled = true;
             return;
         }
-        base.OnMouseWheel(e);
-        Invalidate();
+        ZoomBy(e.Delta > 0 ? 1.25f : 0.8f, e.Location);
+        if (e is HandledMouseEventArgs h) h.Handled = true;
     }
 
     protected override void OnScroll(ScrollEventArgs se)

@@ -11,6 +11,18 @@ public class OutputServiceTests
         CaptureMode.Window, new Rectangle(10, 20, 800, 600), new DateTime(2024, 3, 5, 7, 8, 9, 42),
         "My: Doc*?", "notepad");
 
+    [Theory]
+    [InlineData(@"D:\last", @"D:\save", true, true, @"D:\last")]
+    [InlineData(@"D:\last", @"D:\save", false, true, @"D:\save")]
+    [InlineData("", @"D:\save", false, true, @"D:\save")]
+    [InlineData(null, @"D:\save", false, false, null)]
+    public void SaveAsStartFolder_PrefersLastExistingFolder(
+        string? last, string save, bool lastExists, bool saveExists, string? expected)
+    {
+        bool Exists(string p) => p == last ? lastExists : p == save && saveExists;
+        Assert.Equal(expected, OutputService.SaveAsStartFolder(last, save, Exists));
+    }
+
     [Fact]
     public void ExpandPattern_ReplacesAllTokens()
     {

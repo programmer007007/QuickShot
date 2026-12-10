@@ -67,6 +67,8 @@ public sealed class AppSettings
     public string SaveFolder { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "QuickShot");
     /// <summary>Tokens: {yyyy} {MM} {dd} {HH} {mm} {ss} {fff} {mode} {window} {process} {w} {h} {counter}</summary>
+    /// <summary>Folder last used in a Save As dialog; empty until the first Save As.</summary>
+    public string LastSaveAsFolder { get; set; } = string.Empty;
     public string FileNamePattern { get; set; } = "QuickShot_{yyyy}-{MM}-{dd}_{HH}-{mm}-{ss}";
     public ImageFormatKind ImageFormat { get; set; } = ImageFormatKind.Png;
     public int JpegQuality { get; set; } = 90;

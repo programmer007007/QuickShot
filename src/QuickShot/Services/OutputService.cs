@@ -107,7 +107,7 @@ public sealed partial class OutputService : IOutputService
         };
         try
         {
-            if (Directory.Exists(s.SaveFolder)) dlg.InitialDirectory = s.SaveFolder;
+            dlg.InitialDirectory = SaveAsStartFolder(s.LastSaveAsFolder, s.SaveFolder, Directory.Exists) ?? string.Empty;
         }
         catch (Exception)
         {
@@ -128,8 +128,35 @@ public sealed partial class OutputService : IOutputService
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         File.WriteAllBytes(path, Encode(image, format.Value, s.JpegQuality));
         Log.Info($"Saved capture as '{path}' ({format}).");
+        RememberSaveAsFolder(path);
         AddHistory(path, image, info);
         return path;
+    }
+
+    /// <inheritdoc />
+    public string? GetSaveAsFolder()
+    {
+        var s = _settings.Current;
+        try { return SaveAsStartFolder(s.LastSaveAsFolder, s.SaveFolder, Directory.Exists); }
+        catch (Exception) { return null; }
+    }
+
+    /// <inheritdoc />
+    public void RememberSaveAsFolder(string savedFilePath)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(savedFilePath));
+            if (string.IsNullOrEmpty(dir)) return;
+            var s = _settings.Current;
+            if (string.Equals(s.LastSaveAsFolder, dir, StringComparison.OrdinalIgnoreCase)) return;
+            s.LastSaveAsFolder = dir;
+            _settings.Save();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Could not remember the Save As folder.", ex);
+        }
     }
 
     /// <inheritdoc />
@@ -206,6 +233,17 @@ public sealed partial class OutputService : IOutputService
         3 => ImageFormatKind.Bmp,
         _ => ImageFormatKind.Png,
     };
+
+    /// <summary>
+    /// Folder a Save As dialog should open in: the last Save As folder if it still exists, otherwise the
+    /// default save folder if it exists, otherwise null (the dialog's own default).
+    /// </summary>
+    internal static string? SaveAsStartFolder(string? lastSaveAsFolder, string? saveFolder, Func<string, bool> exists)
+    {
+        if (!string.IsNullOrWhiteSpace(lastSaveAsFolder) && exists(lastSaveAsFolder)) return lastSaveAsFolder;
+        if (!string.IsNullOrWhiteSpace(saveFolder) && exists(saveFolder)) return saveFolder;
+        return null;
+    }
 
     /// <summary>True if the pattern contains the {counter} token.</summary>
     internal static bool UsesCounter(string? pattern) =>

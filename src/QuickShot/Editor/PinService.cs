@@ -8,7 +8,12 @@ public sealed class PinService : IPinService
 {
     private readonly List<PinForm> _pins = new();
 
-    public PinService() { }
+    private readonly IOutputService? _output;
+
+    public PinService(IOutputService? output = null) { _output = output; }
+
+    /// <summary>Output service used by pins to share the remembered Save As folder.</summary>
+    internal IOutputService? Output => _output;
 
     /// <inheritdoc />
     public void Pin(Image image, Rectangle? screenBounds = null)

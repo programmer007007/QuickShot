@@ -57,7 +57,7 @@ After a capture, the editor opens. It asks what you want to do, and every main a
 |---|---|---|
 | **Save** | `Enter` / `Ctrl+S` | Saves to your screenshots folder in the selected format |
 | **PNG \| JPG** toggle | — | Sits right next to Save; JPG shows a quality picker (70–100) |
-| **Save As…** | `Ctrl+Shift+S` | Choose the folder, name and format (PNG, JPG or BMP) |
+| **Save As…** | `Ctrl+Shift+S` | Choose the folder, name and format (PNG, JPG or BMP). Opens in the folder you last saved to with Save As |
 | **Copy** | `Ctrl+C` | Copies the image to the clipboard (keeps transparency for apps that support PNG) |
 | **Get temp link** | `Ctrl+U` | Uploads to a temporary host and copies the link to the clipboard; Copy and Open buttons appear |
 | **Temp file** | `Ctrl+T` | Saves to the temp folder and copies the file path and the file itself (paste straight into Explorer or chat apps) |
@@ -86,7 +86,8 @@ Save, Save As and Copy close the editor automatically. Tick **Keep open** to sta
 
   | Input | Action |
   |---|---|
-  | `Ctrl+wheel` | Zoom |
+  | Mouse wheel (or `Ctrl+wheel`) | Zoom around the cursor |
+  | `Shift+wheel` | Scroll sideways |
   | `Ctrl+0` | Fit to window |
   | `Ctrl+1` | 100% |
   | Middle-drag or `Space`+drag | Pan |
