@@ -12,7 +12,7 @@
     <ApplicationVisualStyles>true</ApplicationVisualStyles>
     <AssemblyName>QuickShot</AssemblyName>
     <RootNamespace>QuickShot</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>QuickShot</Product>
     <Description>Lightweight screenshot tool with editor, hotkeys and temporary share links.</Description>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>

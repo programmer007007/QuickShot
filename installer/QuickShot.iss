@@ -1,8 +1,8 @@
 ; QuickShot installer (Inno Setup)
-; Build with build.ps1, or: ISCC.exe /DAppVersion=1.0.0 /DSourceDir=..\artifacts\app installer\QuickShot.iss
+; Build with build.ps1, or: ISCC.exe /DAppVersion=1.1.0 /DSourceDir=..\artifacts\app installer\QuickShot.iss
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\artifacts\app"

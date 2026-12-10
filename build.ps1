@@ -2,11 +2,11 @@
 .SYNOPSIS
   Builds QuickShot: runs the tests, publishes a self-contained single-file exe and compiles the installer.
 .EXAMPLE
-  .\build.ps1                      # version 1.0.0
+  .\build.ps1                      # version 1.1.0
   .\build.ps1 -Version 1.1.0 -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 #>
 param(
-    [string]$Version = "1.0.0",
+    [string]$Version = "1.1.0",
     [string]$Iscc = "E:\tools\InnoSetup7\ISCC.exe",
     [switch]$SkipTests
 )
