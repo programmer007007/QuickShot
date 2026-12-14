@@ -8,6 +8,10 @@ A fast, lightweight screenshot tool for Windows that lives in the system tray. P
 
 ![QuickShot editor with toolbar: Save, Copy, Get temp link, Pin, Text, Translate and annotation tools](docs/demo-editor.jpg)
 
+**Explain (new in 1.3.0):** one click describes what is in a screenshot, even a photo with no text.
+
+![QuickShot Explain describing a photo of a stone Mazu statue in front of a Chinese temple](docs/demo-explain.jpg)
+
 **Tray menu:** every capture mode and its hotkey, one right-click away.
 
 ![QuickShot tray menu listing capture modes and hotkeys](docs/demo-tray-menu.jpg)
@@ -104,6 +108,10 @@ diagrams, UI screens and pages, not just text.
 - Both **Translate** and **Explain** use the provider configured under **Settings → Translation**.
 
 ![QuickShot editor showing an explanation of a screenshot](docs/explain-panel.png)
+
+It also works on photos with no text. Here it identifies a statue of Mazu and describes the temple behind it:
+
+![QuickShot Explain describing a photo of a stone Mazu statue in front of a Chinese temple](docs/demo-explain.jpg)
 
 #### Annotation tools
 | Tool | Key | Tool | Key |
