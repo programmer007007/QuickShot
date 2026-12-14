@@ -2,6 +2,16 @@
 
 A fast, lightweight screenshot tool for Windows that lives in the system tray. Press a key, drag over what you want, then save it as PNG or JPG, copy it, or get a shareable temporary link. Each of these takes one click or one key.
 
+## Screenshots
+
+**Editor:** after a capture, save, copy, get a temporary link, pin, extract text or translate in one click.
+
+![QuickShot editor with toolbar: Save, Copy, Get temp link, Pin, Text, Translate and annotation tools](docs/demo-editor.jpg)
+
+**Tray menu:** every capture mode and its hotkey, one right-click away.
+
+![QuickShot tray menu listing capture modes and hotkeys](docs/demo-tray-menu.jpg)
+
 ## Download & install
 
 1. Download **`QuickShot-Setup-1.2.0.exe`** from the [Releases](https://github.com/programmer007007/QuickShot/releases) page.
