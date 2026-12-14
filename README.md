@@ -14,7 +14,7 @@ A fast, lightweight screenshot tool for Windows that lives in the system tray. P
 
 ## Download & install
 
-1. Download **`QuickShot-Setup-1.2.0.exe`** from the [Releases](https://github.com/programmer007007/QuickShot/releases) page.
+1. Download **`QuickShot-Setup-1.3.0.exe`** from the [Releases](https://github.com/programmer007007/QuickShot/releases) page.
 2. Run it and follow the wizard. No admin rights are needed; it installs for the current user by default.
    - Optional: **Create a desktop shortcut**
    - Optional: **Start QuickShot when Windows starts**
@@ -74,6 +74,7 @@ After a capture, the editor opens. It asks what you want to do, and every main a
 | **Pin** | `Ctrl+P` | Pins the screenshot on top of all windows |
 | **Text (OCR)** | `Ctrl+O` | Extracts the text from the image (Windows built-in OCR) and copies it |
 | **Translate** | `Ctrl+Shift+O` | Reads the text with a vision model and shows an English translation |
+| **Explain** | `Ctrl+Shift+E` | Describes what the image is about and what is in it |
 | **Discard** | `Esc` | Closes the editor (asks first if you have unsaved annotations) |
 
 Save, Save As and Copy close the editor automatically. Tick **Keep open** to stay in it.
@@ -88,9 +89,21 @@ stylised or mixed-language text.
 - The result opens in a panel under the toolbar: **Copy English**, **Show original**, **Hide**.
 - While translating, **Cancel** (or `Esc`) stops the request.
 - If no provider is configured, QuickShot offers to open **Settings → Translation**.
-- Screenshots are sent to the selected provider only when you click **Translate**.
+- Screenshots are sent to the selected provider only when you click **Translate** or **Explain**.
 
 ![QuickShot editor showing an English translation of Chinese screenshot text](docs/translation-panel.png)
+
+#### Explain the image
+**Explain** sends the screenshot to the same AI provider and asks for a plain-English description:
+what kind of screen, document or scene it is, what the main objects or subjects are, what the visible
+text means (including any non-English text), and other notable details. It works for photos, charts,
+diagrams, UI screens and pages, not just text.
+
+- The result appears in the same panel with a single **Copy explanation** button.
+- While explaining, **Cancel** (or `Esc`) stops the request.
+- Both **Translate** and **Explain** use the provider configured under **Settings → Translation**.
+
+![QuickShot editor showing an explanation of a screenshot](docs/explain-panel.png)
 
 #### Annotation tools
 | Tool | Key | Tool | Key |
@@ -199,7 +212,7 @@ Choose what happens right after you take a screenshot:
   - Duplicate combinations are flagged.
   - If another app already uses a combination, QuickShot tells you which one.
 - **Upload:** choose the host and the link lifetime, and optionally open the link in the browser after upload.
-- **Translation:** choose the provider, model, base URL and API key used by **Translate**.
+- **Translation:** choose the provider, model, base URL and API key used by **Translate** and **Explain**.
   - Built-in providers: **OpenRouter, OpenAI, Anthropic (Claude), Google Gemini, Groq, Mistral AI,
     DeepSeek, xAI (Grok), Together AI, Cerebras, Ollama** (local), and any **custom OpenAI-compatible**
     endpoint.
@@ -239,7 +252,7 @@ dotnet build QuickShot.sln -c Release
 dotnet test tests/QuickShot.Tests/QuickShot.Tests.csproj
 
 # Tests + self-contained exe + installer -> artifacts\installer\QuickShot-Setup-<version>.exe
-.\build.ps1 -Version 1.2.0 -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+.\build.ps1 -Version 1.3.0 -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 ```
 
 ### Project layout

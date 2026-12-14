@@ -385,6 +385,76 @@ public class TranslationTests
     }
 
     [Fact]
+    public async Task Explain_ReturnsPlainTextAndUsesExplainPrompt()
+    {
+        using var dir = new TestDir();
+        var settings = SettingsFor(dir, TranslationProviderKind.OpenRouter, "https://fake.test/v1", "vision-model",
+            ("OpenRouter", "sk-or-explain"));
+        var handler = new StubHandler((_, _) => Json(
+            """{"choices":[{"message":{"content":"This screenshot shows a movie poster.\n\nThe title is in Chinese and means The Great Queen of China."}}]}"""));
+        using var http = new HttpClient(handler);
+        var service = new TranslationService(settings, new TranslationSecretStore(dir.File("keys.dat")), http);
+        using var image = new Bitmap(32, 32);
+
+        var result = await service.ExplainAsync(image);
+
+        Assert.True(result.Success, result.Error);
+        Assert.StartsWith("This screenshot shows a movie poster.", result.Explanation);
+        Assert.Contains("image explainer", handler.LastBody);
+        Assert.Contains("what the image is about", handler.LastBody);
+        Assert.Contains("Explain this screenshot", handler.LastBody);
+        Assert.DoesNotContain("translatedText", handler.LastBody);
+        Assert.Equal("sk-or-explain", handler.LastRequest!.Headers.Authorization?.Parameter);
+    }
+
+    [Fact]
+    public async Task Explain_Gemini_LeavesPlainTextMode()
+    {
+        using var dir = new TestDir();
+        var settings = SettingsFor(dir, TranslationProviderKind.GoogleGemini, "https://fake.test/v1beta", "gemini-test",
+            ("GoogleGemini", "sk-gemini-explain"));
+        var handler = new StubHandler((_, _) => Json(
+            """{"candidates":[{"content":{"parts":[{"thought":true,"text":"thinking"},{"text":"A screenshot of a terminal window."}]}}]}"""));
+        using var http = new HttpClient(handler);
+        var service = new TranslationService(settings, new TranslationSecretStore(dir.File("keys.dat")), http);
+        using var image = new Bitmap(32, 32);
+
+        var result = await service.ExplainAsync(image);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal("A screenshot of a terminal window.", result.Explanation);
+        Assert.DoesNotContain("responseMimeType", handler.LastBody);
+        Assert.Contains("\"systemInstruction\"", handler.LastBody);
+    }
+
+    [Fact]
+    public async Task Explain_EmptyReply_IsFailure()
+    {
+        using var dir = new TestDir();
+        var settings = SettingsFor(dir, TranslationProviderKind.OpenAI, "https://fake.test/v1", "gpt-test",
+            ("OpenAI", "sk-test"));
+        var handler = new StubHandler((_, _) => Json("""{"choices":[{"message":{"content":"   "}}]}"""));
+        using var http = new HttpClient(handler);
+        var service = new TranslationService(settings, new TranslationSecretStore(dir.File("keys.dat")), http);
+        using var image = new Bitmap(32, 32);
+
+        var result = await service.ExplainAsync(image);
+
+        Assert.False(result.Success);
+        Assert.Contains("no explanation", result.Error);
+    }
+
+    [Fact]
+    public void NormalizeExplanation_UnwrapsFencesAndJsonWrappers()
+    {
+        Assert.Equal("A simple chart.",
+            TranslationService.NormalizeExplanation("```text\nA simple chart.\n```"));
+        Assert.Equal("A simple chart.",
+            TranslationService.NormalizeExplanation("""{"explanation":"A simple chart."}"""));
+        Assert.Equal(string.Empty, TranslationService.NormalizeExplanation("   "));
+    }
+
+    [Fact]
     public void PrepareImage_CapsLargeImagesAndKeepsPayloadSmall()
     {
         using var image = new Bitmap(3000, 1500, PixelFormat.Format32bppArgb);

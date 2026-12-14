@@ -314,7 +314,7 @@ public sealed class SettingsForm : Form
         AddRow(t, "Provider", _trProvider);
         AddRow(t, null, _trProviderNote);
         AddRow(t, "Model", _trModel);
-        AddRow(t, null, Note("Use a vision-capable model. The defaults are current at release and can be edited."));
+        AddRow(t, null, Note("Used by both Translate and Explain. Choose a vision-capable model; the defaults are current at release and can be edited."));
         AddRow(t, "API key", _trApiKey);
 
         _trShowKey.Margin = new Padding(0, 4, 12, 4);
@@ -330,7 +330,7 @@ public sealed class SettingsForm : Form
         AddRow(t, null, Row(_trTest));
         _trTestResult.Visible = false;
         AddRow(t, null, _trTestResult);
-        AddRow(t, null, Note("Screenshots are sent to this provider only when you press Translate. " +
+        AddRow(t, null, Note("Screenshots are sent to this provider only when you press Translate or Explain. " +
                              "API keys are encrypted with Windows DPAPI and stored locally; they are never written to settings.json."));
         return page;
     }

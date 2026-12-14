@@ -98,6 +98,13 @@ public sealed record TranslationResult(
     public static TranslationResult Fail(string error) => new(false, null, null, null, error);
 }
 
+/// <summary>Result of explaining what a screenshot is about.</summary>
+public sealed record ImageExplanationResult(bool Success, string? Explanation, string? Error)
+{
+    public static ImageExplanationResult Ok(string explanation) => new(true, explanation, null);
+    public static ImageExplanationResult Fail(string error) => new(false, null, error);
+}
+
 public sealed class HistoryEntry
 {
     public DateTime Timestamp { get; set; }

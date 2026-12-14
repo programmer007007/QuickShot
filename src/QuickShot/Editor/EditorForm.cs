@@ -41,7 +41,7 @@ public sealed class EditorForm : Form
 
     // Action bar
     private readonly FlowLayoutPanel _actionBar;
-    private readonly EditorButton _btnSave, _btnSaveAs, _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate, _btnDiscard;
+    private readonly EditorButton _btnSave, _btnSaveAs, _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate, _btnExplain, _btnDiscard;
     private readonly SegmentedToggle _fmtToggle;
     private readonly ComboBox _cmbQuality;
     private readonly CheckBox _chkKeepOpen;
@@ -79,9 +79,12 @@ public sealed class EditorForm : Form
     private bool _suppressStyleCommands;
     private CancellationTokenSource? _uploadCts;
     private CancellationTokenSource? _translateCts;
+    private AiTask _lastAiTask = AiTask.Translate;
     private string? _lastTarget;
     private bool _lastIsUrl;
     private int _placedDpi;
+
+    private enum AiTask { Translate, Explain }
 
     /// <summary>Creates the editor. Takes ownership of <paramref name="image"/>.</summary>
     public EditorForm(AppServices services, Bitmap image, CaptureInfo info)
@@ -146,6 +149,9 @@ public sealed class EditorForm : Form
         _btnTranslate = NewButton("Translate", "\uE774",
             "Read and translate the screenshot text into English (Ctrl+Shift+O). " +
             "Sends this image to your selected AI provider.", (_, _) => DoTranslate());
+        _btnExplain = NewButton("Explain", "\uE890",
+            "Explain what the image is about and what is in it (Ctrl+Shift+E). " +
+            "Sends this image to your selected AI provider.", (_, _) => DoExplain());
 
         _chkKeepOpen = new CheckBox
         {
@@ -159,7 +165,7 @@ public sealed class EditorForm : Form
 
         _actionBar.Controls.AddRange(new Control[]
         {
-            _btnSave, _fmtToggle, _cmbQuality, _btnSaveAs, Separator(), _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate,
+            _btnSave, _fmtToggle, _cmbQuality, _btnSaveAs, Separator(), _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate, _btnExplain,
             Separator(), _chkKeepOpen, _btnDiscard,
         });
 
@@ -243,9 +249,9 @@ public sealed class EditorForm : Form
         _btnTranslateShowOriginal = NewButton("Show original", "\uE8A5", "Show or hide the transcribed original text", (_, _) => ToggleOriginalText());
         _btnTranslateSettings = NewButton("Settings", "\uE713", "Change the translation provider or API key",
             (_, _) => RunAction("Open translation settings", () => _services.OpenSettings?.Invoke(SettingsTab.Translation)));
-        _btnTranslateRetry = NewButton("Retry", "\uE72C", "Translate this screenshot again", (_, _) => DoTranslate());
-        _btnTranslateCancel = NewButton("Cancel", "\uE711", "Cancel the translation", (_, _) => _translateCts?.Cancel());
-        _btnTranslateHide = NewButton("Hide", "\uE89F", "Hide the translation panel", (_, _) => HideTranslationPanel());
+        _btnTranslateRetry = NewButton("Retry", "\uE72C", "Run the last AI action again", (_, _) => RetryAiTask());
+        _btnTranslateCancel = NewButton("Cancel", "\uE711", "Cancel the AI request", (_, _) => _translateCts?.Cancel());
+        _btnTranslateHide = NewButton("Hide", "\uE89F", "Hide the result panel", (_, _) => HideTranslationPanel());
         _btnTranslateCopy.Visible = _btnTranslateShowOriginal.Visible = _btnTranslateSettings.Visible = false;
         _btnTranslateRetry.Visible = _btnTranslateCancel.Visible = false;
 
@@ -594,6 +600,7 @@ public sealed class EditorForm : Form
             case Keys.Control | Keys.P: RunAction("Pin", DoPin); return true;
             case Keys.Control | Keys.O: if (_btnOcr.Visible) DoOcr(); return true;
             case Keys.Control | Keys.Shift | Keys.O: DoTranslate(); return true;
+            case Keys.Control | Keys.Shift | Keys.E: DoExplain(); return true;
             case Keys.Control | Keys.D0: case Keys.Control | Keys.NumPad0: _canvas.FitToWindow(); return true;
             case Keys.Control | Keys.D1: case Keys.Control | Keys.NumPad1: _canvas.SetZoom(1f, null); return true;
             case Keys.Control | Keys.Oemplus: case Keys.Control | Keys.Add: _canvas.ZoomBy(1.25f); return true;
@@ -1055,9 +1062,9 @@ public sealed class EditorForm : Form
         }
     }
 
-    // ================================================================= translation
+    // ================================================================= AI actions (translate / explain)
 
-    private bool EnsureTranslationConfigured()
+    private bool EnsureAiConfigured()
     {
         try
         {
@@ -1069,9 +1076,9 @@ public sealed class EditorForm : Form
         }
 
         var answer = MessageBox.Show(this,
-            "Translation needs a vision-capable AI provider and an API key.\n\n" +
+            "Translate and Explain need a vision-capable AI provider and an API key.\n\n" +
             "Open Settings → Translation to choose a provider and add your credentials?",
-            "Translate with AI", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            "QuickShot AI", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (answer == DialogResult.Yes)
         {
             try { _services.OpenSettings?.Invoke(SettingsTab.Translation); }
@@ -1080,64 +1087,105 @@ public sealed class EditorForm : Form
         return false;
     }
 
-    private string SafeTranslationProviderName()
+    private string SafeAiProviderName()
     {
         try { return _services.Translation.ProviderDisplayName; }
         catch { return "AI provider"; }
     }
 
-    private async void DoTranslate()
+    private async void DoTranslate() => await RunAiTaskAsync(AiTask.Translate);
+
+    private async void DoExplain() => await RunAiTaskAsync(AiTask.Explain);
+
+    private void RetryAiTask()
+    {
+        if (_lastAiTask == AiTask.Translate) DoTranslate();
+        else DoExplain();
+    }
+
+    private async Task RunAiTaskAsync(AiTask task)
     {
         if (_translateCts is not null) return;
-        if (!EnsureTranslationConfigured()) return;
+        if (!EnsureAiConfigured()) return;
 
+        _lastAiTask = task;
         var cts = new CancellationTokenSource();
         _translateCts = cts;
-        string provider = SafeTranslationProviderName();
+        string provider = SafeAiProviderName();
         try
         {
-            _btnTranslate.Text = "Translating…";
-            _btnTranslate.Enabled = false;
-            ShowTranslationBusy(provider);
+            _btnTranslate.Enabled = _btnExplain.Enabled = false;
+            if (task == AiTask.Translate) _btnTranslate.Text = "Translating…";
+            else _btnExplain.Text = "Explaining…";
+            ShowAiBusy(provider, task);
             using var img = RenderFlattened();
-            var result = await _services.Translation.TranslateAsync(img, cts.Token);
-            if (IsDisposed) return;
 
-            if (cts.IsCancellationRequested)
+            if (task == AiTask.Translate)
             {
-                CloseTranslationPanel();
-                SetLast("Translation cancelled", null, false);
-                return;
-            }
-            if (!result.Success)
-            {
-                string error = result.Error ?? "Translation failed.";
-                ShowTranslationFailure(error);
-                SetLast("Translation failed", null, false, error: true);
-                return;
-            }
+                var result = await _services.Translation.TranslateAsync(img, cts.Token);
+                if (IsDisposed) return;
+                if (cts.IsCancellationRequested)
+                {
+                    CloseTranslationPanel();
+                    SetLast("Translation cancelled", null, false);
+                    return;
+                }
+                if (!result.Success)
+                {
+                    ShowAiFailure(result.Error ?? "Translation failed.");
+                    SetLast("Translation failed", null, false, error: true);
+                    return;
+                }
 
-            string english = (result.TranslatedText ?? string.Empty).Trim();
-            if (english.Length == 0)
-            {
-                ShowTranslationFailure("No legible text was found in the screenshot.");
-                SetLast("No text found to translate", null, false);
-                return;
-            }
+                string english = (result.TranslatedText ?? string.Empty).Trim();
+                if (english.Length == 0)
+                {
+                    ShowAiFailure("No legible text was found in the screenshot.");
+                    SetLast("No text found to translate", null, false);
+                    return;
+                }
 
-            ShowTranslationResult(result);
-            SetLast("Translated to English ✓", null, false);
-            string preview = string.Join(' ', english.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            if (preview.Length > 100) preview = preview[..100] + "…";
-            _services.Notifications.Show("Translated to English", preview, NotificationKind.Success);
+                ShowTranslationResult(result);
+                SetLast("Translated to English ✓", null, false);
+                NotifyAiSuccess("Translated to English", english);
+            }
+            else
+            {
+                var result = await _services.Translation.ExplainAsync(img, cts.Token);
+                if (IsDisposed) return;
+                if (cts.IsCancellationRequested)
+                {
+                    CloseTranslationPanel();
+                    SetLast("Explanation cancelled", null, false);
+                    return;
+                }
+                if (!result.Success)
+                {
+                    ShowAiFailure(result.Error ?? "Explanation failed.");
+                    SetLast("Explanation failed", null, false, error: true);
+                    return;
+                }
+
+                string explanation = (result.Explanation ?? string.Empty).Trim();
+                if (explanation.Length == 0)
+                {
+                    ShowAiFailure("The model returned an empty explanation.");
+                    SetLast("Explanation failed", null, false, error: true);
+                    return;
+                }
+
+                ShowExplanationResult(explanation);
+                SetLast("Image explained ✓", null, false);
+                NotifyAiSuccess("Image explained", explanation);
+            }
         }
         catch (Exception ex)
         {
-            Log.Error("Editor translation failed", ex);
+            Log.Error("Editor AI action failed", ex);
             if (!IsDisposed)
             {
-                ShowTranslationFailure(ex.Message);
-                SetLast("Translation failed", null, false, error: true);
+                ShowAiFailure(ex.Message);
+                SetLast("AI request failed", null, false, error: true);
             }
         }
         finally
@@ -1147,17 +1195,27 @@ public sealed class EditorForm : Form
             if (!IsDisposed)
             {
                 _btnTranslate.Text = "Translate";
-                _btnTranslate.Enabled = true;
+                _btnExplain.Text = "Explain";
+                _btnTranslate.Enabled = _btnExplain.Enabled = true;
             }
         }
     }
 
-    private void ShowTranslationBusy(string provider)
+    private void NotifyAiSuccess(string title, string text)
+    {
+        string preview = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (preview.Length > 100) preview = preview[..100] + "…";
+        _services.Notifications.Show(title, preview, NotificationKind.Success);
+    }
+
+    private void ShowAiBusy(string provider, AiTask task)
     {
         _translatePanel.SuspendLayout();
         _translatePanel.Visible = true;
         _translateProgress.Visible = true;
-        _lblTranslateState.Text = $"Reading and translating with {provider}…";
+        _lblTranslateState.Text = task == AiTask.Translate
+            ? $"Reading and translating with {provider}…"
+            : $"Reading and explaining with {provider}…";
         _lblTranslateError.Visible = false;
         _translateBody.Visible = false;
         _btnTranslateCopy.Visible = _btnTranslateShowOriginal.Visible = false;
@@ -1172,12 +1230,16 @@ public sealed class EditorForm : Form
         string original = (result.OriginalText ?? string.Empty).Trim();
         string english = (result.TranslatedText ?? string.Empty).Trim();
         string language = (result.SourceLanguage ?? string.Empty).Trim();
-        string provider = SafeTranslationProviderName();
+        string provider = SafeAiProviderName();
 
         _translatePanel.SuspendLayout();
         _translatePanel.Visible = true;
         _translateProgress.Visible = false;
         _lblTranslateError.Visible = false;
+        _lblEnglish.Text = "ENGLISH";
+        _txtTranslation.Height = 68;
+        _btnTranslateCopy.Text = "Copy English";
+        _tips.SetToolTip(_btnTranslateCopy, "Copy the English translation");
         _lblTranslateState.Text = language.Length > 0
             ? $"{language} → English  ·  {provider}"
             : $"Translated to English  ·  {provider}";
@@ -1198,7 +1260,34 @@ public sealed class EditorForm : Form
         _translatePanel.PerformLayout();
     }
 
-    private void ShowTranslationFailure(string error)
+    private void ShowExplanationResult(string explanation)
+    {
+        string provider = SafeAiProviderName();
+
+        _translatePanel.SuspendLayout();
+        _translatePanel.Visible = true;
+        _translateProgress.Visible = false;
+        _lblTranslateError.Visible = false;
+        _lblTranslateState.Text = $"What this image is about  ·  {provider}";
+        _lblEnglish.Text = "EXPLANATION";
+        _txtTranslation.Height = 140;
+        _txtTranslation.Text = explanation;
+        _txtTranslation.Select(0, 0);
+        _txtOriginal.Text = string.Empty;
+        _lblOriginal.Visible = _txtOriginal.Visible = false;
+        _btnTranslateShowOriginal.Visible = false;
+        _btnTranslateCopy.Text = "Copy explanation";
+        _tips.SetToolTip(_btnTranslateCopy, "Copy the explanation");
+        _translateBody.Visible = true;
+        _btnTranslateCopy.Visible = true;
+        _btnTranslateSettings.Visible = false;
+        _btnTranslateRetry.Visible = _btnTranslateCancel.Visible = false;
+        _btnTranslateHide.Visible = true;
+        _translatePanel.ResumeLayout();
+        _translatePanel.PerformLayout();
+    }
+
+    private void ShowAiFailure(string error)
     {
         _translatePanel.SuspendLayout();
         _translatePanel.Visible = true;
@@ -1206,7 +1295,7 @@ public sealed class EditorForm : Form
         _translateBody.Visible = false;
         _lblTranslateError.Text = "⚠ " + error;
         _lblTranslateError.Visible = true;
-        _lblTranslateState.Text = "Translation failed";
+        _lblTranslateState.Text = _lastAiTask == AiTask.Translate ? "Translation failed" : "Explanation failed";
         _btnTranslateCopy.Visible = _btnTranslateShowOriginal.Visible = false;
         _btnTranslateSettings.Visible = true;
         _btnTranslateRetry.Visible = true;
@@ -1246,10 +1335,13 @@ public sealed class EditorForm : Form
     {
         string text = _txtTranslation.Text;
         if (text.Length == 0) return;
-        RunAction("Copy translation", () =>
+        string copiedStatus = string.Equals(_lblEnglish.Text, "EXPLANATION", StringComparison.Ordinal)
+            ? "Explanation copied"
+            : "English translation copied";
+        RunAction("Copy AI result", () =>
         {
             ClipboardText(text);
-            SetLast("English translation copied", null, false);
+            SetLast(copiedStatus, null, false);
         });
         _canvas.Focus();
     }
@@ -1265,7 +1357,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex)
         {
-            Log.Error("Copying translated text failed", ex);
+            Log.Error("Copying AI result text failed", ex);
             ShowError("Copy failed: " + ex.Message);
         }
     }

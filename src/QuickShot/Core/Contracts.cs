@@ -131,6 +131,12 @@ public interface ITranslationService
     /// </summary>
     Task<TranslationResult> TranslateAsync(Bitmap image, CancellationToken ct = default);
 
+    /// <summary>
+    /// Explains what the image is about and what is in it (in English) with the same vision provider.
+    /// Never throws for network/provider failures; inspect <see cref="ImageExplanationResult.Error"/> instead.
+    /// </summary>
+    Task<ImageExplanationResult> ExplainAsync(Bitmap image, CancellationToken ct = default);
+
     /// <summary>Tests unsaved provider/model/key values with a tiny generated test image.</summary>
     Task<TranslationResult> TestAsync(TranslationProviderKind provider, string baseUrl, string model, string apiKey, CancellationToken ct = default);
 }
