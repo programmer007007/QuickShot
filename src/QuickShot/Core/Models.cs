@@ -15,6 +15,41 @@ public enum UploadProviderKind
     ZeroXZero,
 }
 
+/// <summary>The wire protocol used by a translation provider.</summary>
+public enum TranslationProtocol
+{
+    /// <summary>OpenAI-style <c>POST /chat/completions</c> (OpenRouter, OpenAI, Groq, Ollama, …).</summary>
+    OpenAICompatible,
+    /// <summary>Anthropic-style <c>POST /messages</c>.</summary>
+    Anthropic,
+    /// <summary>Google Gemini-style <c>POST /models/{model}:generateContent</c>.</summary>
+    GoogleGemini,
+}
+
+/// <summary>AI providers that can read and translate screenshot text.</summary>
+public enum TranslationProviderKind
+{
+    OpenRouter,
+    OpenAI,
+    Anthropic,
+    GoogleGemini,
+    Groq,
+    Mistral,
+    DeepSeek,
+    XAI,
+    Together,
+    Cerebras,
+    Ollama,
+    CustomOpenAICompatible,
+}
+
+/// <summary>Per-provider model and endpoint. API keys are kept separately in an encrypted vault.</summary>
+public sealed class TranslationProviderProfile
+{
+    public string Model { get; set; } = string.Empty;
+    public string BaseUrl { get; set; } = string.Empty;
+}
+
 public enum CaptureMode { Region, Window, FullScreen, ActiveMonitor, LastRegion }
 
 /// <summary>What happens right after a capture.</summary>
@@ -47,6 +82,20 @@ public sealed record UploadResult(bool Success, string? Url, string? Error)
 {
     public static UploadResult Ok(string url) => new(true, url, null);
     public static UploadResult Fail(string error) => new(false, null, error);
+}
+
+/// <summary>Result of reading a screenshot and translating its text to English.</summary>
+public sealed record TranslationResult(
+    bool Success,
+    string? SourceLanguage,
+    string? OriginalText,
+    string? TranslatedText,
+    string? Error)
+{
+    public static TranslationResult Ok(string? sourceLanguage, string originalText, string translatedText) =>
+        new(true, sourceLanguage, originalText, translatedText, null);
+
+    public static TranslationResult Fail(string error) => new(false, null, null, null, error);
 }
 
 public sealed class HistoryEntry
@@ -92,6 +141,11 @@ public sealed class AppSettings
     /// <summary>Litterbox only: 1h, 12h, 24h or 72h.</summary>
     public string LitterboxExpiry { get; set; } = "24h";
     public bool OpenLinkInBrowserAfterUpload { get; set; } = false;
+
+    // Screenshot translation (text OCR + English translation through a vision model)
+    public TranslationProviderKind TranslationProvider { get; set; } = TranslationProviderKind.OpenRouter;
+    /// <summary>Model and endpoint per provider. Empty strings fall back to the provider defaults.</summary>
+    public Dictionary<TranslationProviderKind, TranslationProviderProfile> TranslationProfiles { get; set; } = new();
 
     // Global hotkeys (HotkeyBinding text form; empty = disabled)
     public string HotkeyRegion { get; set; } = "Ctrl+PrintScreen";

@@ -2,12 +2,13 @@ using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Drawing;
 using QuickShot.Core;
+using QuickShot.UI;
 
 namespace QuickShot.Editor;
 
 /// <summary>
 /// The post-capture window: one click / one key to Save, Copy, get a temporary link, copy a temp file,
-/// pin or OCR the screenshot, plus a compact annotation toolbar. Owns (and disposes) the captured bitmap.
+/// pin, OCR or translate the screenshot, plus a compact annotation toolbar. Owns (and disposes) the captured bitmap.
 /// </summary>
 public sealed class EditorForm : Form
 {
@@ -40,7 +41,7 @@ public sealed class EditorForm : Form
 
     // Action bar
     private readonly FlowLayoutPanel _actionBar;
-    private readonly EditorButton _btnSave, _btnSaveAs, _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnDiscard;
+    private readonly EditorButton _btnSave, _btnSaveAs, _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate, _btnDiscard;
     private readonly SegmentedToggle _fmtToggle;
     private readonly ComboBox _cmbQuality;
     private readonly CheckBox _chkKeepOpen;
@@ -51,6 +52,15 @@ public sealed class EditorForm : Form
     private readonly Label _lblLinkState, _lblExpires;
     private readonly TextBox _txtLink;
     private readonly EditorButton _btnLinkCopy, _btnLinkOpen, _btnRetry, _btnCancelUpload, _btnHideLink;
+
+    // Translation panel
+    private readonly TableLayoutPanel _translatePanel, _translateBody;
+    private readonly Label _lblTranslateState, _lblTranslateError, _lblOriginal, _lblEnglish;
+    private readonly ProgressBar _translateProgress;
+    private readonly FlowLayoutPanel _translateButtons;
+    private readonly TextBox _txtTranslation, _txtOriginal;
+    private readonly EditorButton _btnTranslateCopy, _btnTranslateShowOriginal, _btnTranslateSettings;
+    private readonly EditorButton _btnTranslateRetry, _btnTranslateCancel, _btnTranslateHide;
 
     // Annotation toolbar
     private readonly FlowLayoutPanel _toolBar;
@@ -68,6 +78,7 @@ public sealed class EditorForm : Form
     private bool _ocrBusy;
     private bool _suppressStyleCommands;
     private CancellationTokenSource? _uploadCts;
+    private CancellationTokenSource? _translateCts;
     private string? _lastTarget;
     private bool _lastIsUrl;
     private int _placedDpi;
@@ -132,6 +143,9 @@ public sealed class EditorForm : Form
         _btnPin = NewButton("Pin", "", "Pin on screen, always on top (Ctrl+P)", (_, _) => RunAction("Pin", DoPin));
         _btnOcr = NewButton("Text", "", "Recognise text (OCR) and copy it (Ctrl+O)", (_, _) => DoOcr());
         _btnOcr.Visible = SafeOcrAvailable();
+        _btnTranslate = NewButton("Translate", "\uE774",
+            "Read and translate the screenshot text into English (Ctrl+Shift+O). " +
+            "Sends this image to your selected AI provider.", (_, _) => DoTranslate());
 
         _chkKeepOpen = new CheckBox
         {
@@ -145,7 +159,7 @@ public sealed class EditorForm : Form
 
         _actionBar.Controls.AddRange(new Control[]
         {
-            _btnSave, _fmtToggle, _cmbQuality, _btnSaveAs, Separator(), _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr,
+            _btnSave, _fmtToggle, _cmbQuality, _btnSaveAs, Separator(), _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate,
             Separator(), _chkKeepOpen, _btnDiscard,
         });
 
@@ -171,6 +185,175 @@ public sealed class EditorForm : Form
         {
             _progress, _lblLinkState, _txtLink, _btnLinkCopy, _btnLinkOpen, _btnRetry, _btnCancelUpload, _lblExpires, _btnHideLink,
         });
+
+        // ------------------------------------------------------------ translation panel
+        _translatePanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 3,
+            BackColor = EditorTheme.TranslatePanel,
+            Padding = new Padding(8, 4, 8, 6),
+            Margin = Padding.Empty,
+            Visible = false,
+        };
+        _translatePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _translatePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _translatePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _translatePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        _translateProgress = new ProgressBar
+        {
+            Style = ProgressBarStyle.Marquee,
+            MarqueeAnimationSpeed = 25,
+            Size = new Size(80, 8),
+            Margin = new Padding(0, 10, 8, 0),
+            Visible = false,
+        };
+        _lblTranslateState = new Label
+        {
+            AutoSize = false,
+            Dock = DockStyle.Fill,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = EditorTheme.Text,
+            UseMnemonic = false,
+            Margin = new Padding(0, 0, 10, 0),
+            Text = "Read the screenshot and translate all text into English.",
+        };
+        var statusLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = Padding.Empty,
+            BackColor = Color.Transparent,
+        };
+        statusLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        statusLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        statusLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+        statusLayout.Controls.Add(_translateProgress, 0, 0);
+        statusLayout.Controls.Add(_lblTranslateState, 1, 0);
+
+        _btnTranslateCopy = NewButton("Copy English", "\uE8C8", "Copy the English translation", (_, _) => CopyTranslation());
+        _btnTranslateShowOriginal = NewButton("Show original", "\uE8A5", "Show or hide the transcribed original text", (_, _) => ToggleOriginalText());
+        _btnTranslateSettings = NewButton("Settings", "\uE713", "Change the translation provider or API key",
+            (_, _) => RunAction("Open translation settings", () => _services.OpenSettings?.Invoke(SettingsTab.Translation)));
+        _btnTranslateRetry = NewButton("Retry", "\uE72C", "Translate this screenshot again", (_, _) => DoTranslate());
+        _btnTranslateCancel = NewButton("Cancel", "\uE711", "Cancel the translation", (_, _) => _translateCts?.Cancel());
+        _btnTranslateHide = NewButton("Hide", "\uE89F", "Hide the translation panel", (_, _) => HideTranslationPanel());
+        _btnTranslateCopy.Visible = _btnTranslateShowOriginal.Visible = _btnTranslateSettings.Visible = false;
+        _btnTranslateRetry.Visible = _btnTranslateCancel.Visible = false;
+
+        _translateButtons = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+            FlowDirection = FlowDirection.RightToLeft,
+            Margin = Padding.Empty,
+            BackColor = Color.Transparent,
+        };
+        _translateButtons.Controls.AddRange(new Control[]
+        {
+            _btnTranslateHide, _btnTranslateCancel, _btnTranslateRetry, _btnTranslateSettings,
+            _btnTranslateShowOriginal, _btnTranslateCopy,
+        });
+
+        var translateHeader = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = Padding.Empty,
+            BackColor = Color.Transparent,
+        };
+        translateHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        translateHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        translateHeader.Controls.Add(statusLayout, 0, 0);
+        translateHeader.Controls.Add(_translateButtons, 1, 0);
+
+        _lblTranslateError = new Label
+        {
+            AutoSize = true,
+            Visible = false,
+            ForeColor = EditorTheme.Error,
+            UseMnemonic = false,
+            Margin = new Padding(0, 2, 0, 2),
+            MaximumSize = new Size(760, 0),
+        };
+
+        _translateBody = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 4,
+            Margin = new Padding(0, 4, 0, 0),
+            BackColor = Color.Transparent,
+            Visible = false,
+        };
+        _translateBody.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _lblEnglish = new Label
+        {
+            Text = "ENGLISH",
+            AutoSize = true,
+            ForeColor = EditorTheme.TextDim,
+            Font = new Font("Segoe UI Semibold", 8F),
+            UseMnemonic = false,
+            Margin = new Padding(0, 0, 0, 2),
+        };
+        _txtTranslation = new TextBox
+        {
+            Multiline = true,
+            ReadOnly = true,
+            WordWrap = true,
+            ScrollBars = ScrollBars.Vertical,
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = Color.White,
+            Height = 68,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top,
+            Margin = new Padding(0, 0, 0, 4),
+            TabStop = false,
+        };
+        _lblOriginal = new Label
+        {
+            AutoSize = true,
+            ForeColor = EditorTheme.TextDim,
+            Font = new Font("Segoe UI Semibold", 8F),
+            UseMnemonic = false,
+            Margin = new Padding(0, 0, 0, 2),
+            Visible = false,
+        };
+        _txtOriginal = new TextBox
+        {
+            Multiline = true,
+            ReadOnly = true,
+            WordWrap = true,
+            ScrollBars = ScrollBars.Vertical,
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = Color.White,
+            Height = 54,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top,
+            Margin = new Padding(0, 0, 0, 4),
+            TabStop = false,
+            Visible = false,
+        };
+        _translateBody.Controls.Add(_lblEnglish, 0, 0);
+        _translateBody.Controls.Add(_txtTranslation, 0, 1);
+        _translateBody.Controls.Add(_lblOriginal, 0, 2);
+        _translateBody.Controls.Add(_txtOriginal, 0, 3);
+
+        _translatePanel.Controls.Add(translateHeader, 0, 0);
+        _translatePanel.Controls.Add(_lblTranslateError, 0, 1);
+        _translatePanel.Controls.Add(_translateBody, 0, 2);
 
         // ------------------------------------------------------------ annotation toolbar
         _toolBar = NewBar(EditorTheme.Bar2, new Padding(8, 2, 8, 2));
@@ -238,6 +421,7 @@ public sealed class EditorForm : Form
         Controls.Add(_canvas);
         Controls.Add(_toolBar);
         Controls.Add(_linkPanel);
+        Controls.Add(_translatePanel);
         Controls.Add(_actionBar);
         Controls.Add(_status);
 
@@ -352,6 +536,19 @@ public sealed class EditorForm : Form
         return c is TextBoxBase or ComboBox or NumericUpDown || c?.Parent is NumericUpDown;
     }
 
+    /// <summary>True while one of the read-only translation result boxes has keyboard focus.</summary>
+    private bool IsTranslationTextFocused(out TextBox box)
+    {
+        if (EditorNative.FocusedControl() is TextBox text &&
+            (ReferenceEquals(text, _txtTranslation) || ReferenceEquals(text, _txtOriginal)))
+        {
+            box = text;
+            return true;
+        }
+        box = null!;
+        return false;
+    }
+
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         try
@@ -378,6 +575,13 @@ public sealed class EditorForm : Form
             return false; // the inline text box handles everything else (Enter commits there)
         }
 
+        if (IsTranslationTextFocused(out var translationBox))
+        {
+            if (keyData == Keys.Escape) { _canvas.Focus(); return true; }
+            if (keyData == (Keys.Control | Keys.C)) { CopyTranslationSelection(translationBox); return true; }
+            if (keyData == (Keys.Control | Keys.A)) { translationBox.SelectAll(); return true; }
+        }
+
         bool textFocus = IsTextInputFocused();
 
         // Ctrl shortcuts that work everywhere.
@@ -389,6 +593,7 @@ public sealed class EditorForm : Form
             case Keys.Control | Keys.T: RunAction("Copy temp file", DoTempFile); return true;
             case Keys.Control | Keys.P: RunAction("Pin", DoPin); return true;
             case Keys.Control | Keys.O: if (_btnOcr.Visible) DoOcr(); return true;
+            case Keys.Control | Keys.Shift | Keys.O: DoTranslate(); return true;
             case Keys.Control | Keys.D0: case Keys.Control | Keys.NumPad0: _canvas.FitToWindow(); return true;
             case Keys.Control | Keys.D1: case Keys.Control | Keys.NumPad1: _canvas.SetZoom(1f, null); return true;
             case Keys.Control | Keys.Oemplus: case Keys.Control | Keys.Add: _canvas.ZoomBy(1.25f); return true;
@@ -397,6 +602,11 @@ public sealed class EditorForm : Form
 
         if (keyData == Keys.Escape)
         {
+            if (_translateCts is not null)
+            {
+                _translateCts.Cancel();
+                return true;
+            }
             if (textFocus && EditorNative.FocusedControl() is ComboBox { DroppedDown: true }) return false;
             if (_canvas.ActiveTool.IsBusy || _canvas.ActiveTool.HasPendingOperation)
             {
@@ -845,6 +1055,221 @@ public sealed class EditorForm : Form
         }
     }
 
+    // ================================================================= translation
+
+    private bool EnsureTranslationConfigured()
+    {
+        try
+        {
+            if (_services.Translation.IsConfigured) return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Checking the translation configuration failed", ex);
+        }
+
+        var answer = MessageBox.Show(this,
+            "Translation needs a vision-capable AI provider and an API key.\n\n" +
+            "Open Settings → Translation to choose a provider and add your credentials?",
+            "Translate with AI", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+        if (answer == DialogResult.Yes)
+        {
+            try { _services.OpenSettings?.Invoke(SettingsTab.Translation); }
+            catch (Exception ex) { Log.Warn("Opening translation settings failed", ex); }
+        }
+        return false;
+    }
+
+    private string SafeTranslationProviderName()
+    {
+        try { return _services.Translation.ProviderDisplayName; }
+        catch { return "AI provider"; }
+    }
+
+    private async void DoTranslate()
+    {
+        if (_translateCts is not null) return;
+        if (!EnsureTranslationConfigured()) return;
+
+        var cts = new CancellationTokenSource();
+        _translateCts = cts;
+        string provider = SafeTranslationProviderName();
+        try
+        {
+            _btnTranslate.Text = "Translating…";
+            _btnTranslate.Enabled = false;
+            ShowTranslationBusy(provider);
+            using var img = RenderFlattened();
+            var result = await _services.Translation.TranslateAsync(img, cts.Token);
+            if (IsDisposed) return;
+
+            if (cts.IsCancellationRequested)
+            {
+                CloseTranslationPanel();
+                SetLast("Translation cancelled", null, false);
+                return;
+            }
+            if (!result.Success)
+            {
+                string error = result.Error ?? "Translation failed.";
+                ShowTranslationFailure(error);
+                SetLast("Translation failed", null, false, error: true);
+                return;
+            }
+
+            string english = (result.TranslatedText ?? string.Empty).Trim();
+            if (english.Length == 0)
+            {
+                ShowTranslationFailure("No legible text was found in the screenshot.");
+                SetLast("No text found to translate", null, false);
+                return;
+            }
+
+            ShowTranslationResult(result);
+            SetLast("Translated to English ✓", null, false);
+            string preview = string.Join(' ', english.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (preview.Length > 100) preview = preview[..100] + "…";
+            _services.Notifications.Show("Translated to English", preview, NotificationKind.Success);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Editor translation failed", ex);
+            if (!IsDisposed)
+            {
+                ShowTranslationFailure(ex.Message);
+                SetLast("Translation failed", null, false, error: true);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_translateCts, cts)) _translateCts = null;
+            cts.Dispose();
+            if (!IsDisposed)
+            {
+                _btnTranslate.Text = "Translate";
+                _btnTranslate.Enabled = true;
+            }
+        }
+    }
+
+    private void ShowTranslationBusy(string provider)
+    {
+        _translatePanel.SuspendLayout();
+        _translatePanel.Visible = true;
+        _translateProgress.Visible = true;
+        _lblTranslateState.Text = $"Reading and translating with {provider}…";
+        _lblTranslateError.Visible = false;
+        _translateBody.Visible = false;
+        _btnTranslateCopy.Visible = _btnTranslateShowOriginal.Visible = false;
+        _btnTranslateSettings.Visible = _btnTranslateRetry.Visible = false;
+        _btnTranslateCancel.Visible = true;
+        _btnTranslateHide.Visible = false;
+        _translatePanel.ResumeLayout();
+    }
+
+    private void ShowTranslationResult(TranslationResult result)
+    {
+        string original = (result.OriginalText ?? string.Empty).Trim();
+        string english = (result.TranslatedText ?? string.Empty).Trim();
+        string language = (result.SourceLanguage ?? string.Empty).Trim();
+        string provider = SafeTranslationProviderName();
+
+        _translatePanel.SuspendLayout();
+        _translatePanel.Visible = true;
+        _translateProgress.Visible = false;
+        _lblTranslateError.Visible = false;
+        _lblTranslateState.Text = language.Length > 0
+            ? $"{language} → English  ·  {provider}"
+            : $"Translated to English  ·  {provider}";
+        _txtTranslation.Text = english;
+        _txtOriginal.Text = original;
+        _txtTranslation.Select(0, 0);
+        _txtOriginal.Select(0, 0);
+        _lblOriginal.Text = language.Length > 0 ? $"ORIGINAL · {language.ToUpperInvariant()}" : "ORIGINAL";
+        _lblOriginal.Visible = _txtOriginal.Visible = false;
+        _btnTranslateShowOriginal.Text = "Show original";
+        _translateBody.Visible = true;
+        _btnTranslateCopy.Visible = true;
+        _btnTranslateShowOriginal.Visible = original.Length > 0;
+        _btnTranslateSettings.Visible = false;
+        _btnTranslateRetry.Visible = _btnTranslateCancel.Visible = false;
+        _btnTranslateHide.Visible = true;
+        _translatePanel.ResumeLayout();
+        _translatePanel.PerformLayout();
+    }
+
+    private void ShowTranslationFailure(string error)
+    {
+        _translatePanel.SuspendLayout();
+        _translatePanel.Visible = true;
+        _translateProgress.Visible = false;
+        _translateBody.Visible = false;
+        _lblTranslateError.Text = "⚠ " + error;
+        _lblTranslateError.Visible = true;
+        _lblTranslateState.Text = "Translation failed";
+        _btnTranslateCopy.Visible = _btnTranslateShowOriginal.Visible = false;
+        _btnTranslateSettings.Visible = true;
+        _btnTranslateRetry.Visible = true;
+        _btnTranslateCancel.Visible = false;
+        _btnTranslateHide.Visible = true;
+        _translatePanel.ResumeLayout();
+        _translatePanel.PerformLayout();
+    }
+
+    private void HideTranslationPanel()
+    {
+        if (_translateCts is not null)
+        {
+            _translateCts.Cancel();
+            return;
+        }
+        CloseTranslationPanel();
+    }
+
+    private void CloseTranslationPanel()
+    {
+        _translatePanel.Visible = false;
+        _lblTranslateError.Visible = false;
+        if (!_canvas.IsDisposed) _canvas.Focus();
+    }
+
+    private void ToggleOriginalText()
+    {
+        bool show = !_txtOriginal.Visible;
+        _lblOriginal.Visible = _txtOriginal.Visible = show;
+        _btnTranslateShowOriginal.Text = show ? "Hide original" : "Show original";
+        _translatePanel.PerformLayout();
+        _canvas.Focus();
+    }
+
+    private void CopyTranslation()
+    {
+        string text = _txtTranslation.Text;
+        if (text.Length == 0) return;
+        RunAction("Copy translation", () =>
+        {
+            ClipboardText(text);
+            SetLast("English translation copied", null, false);
+        });
+        _canvas.Focus();
+    }
+
+    private void CopyTranslationSelection(TextBox box)
+    {
+        string text = box.SelectedText.Length > 0 ? box.SelectedText : box.Text;
+        if (text.Length == 0) return;
+        try
+        {
+            ClipboardText(text);
+            SetLast("Text copied", null, false);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Copying translated text failed", ex);
+            ShowError("Copy failed: " + ex.Message);
+        }
+    }
+
     private void DoDragOut()
     {
         string path;
@@ -901,6 +1326,7 @@ public sealed class EditorForm : Form
             if (!ConfirmDiscard()) { e.Cancel = true; return; }
         }
         _uploadCts?.Cancel();
+        _translateCts?.Cancel();
         base.OnFormClosing(e);
     }
 

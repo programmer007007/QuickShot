@@ -59,6 +59,27 @@ public sealed class SettingsForm : Form
     private readonly ComboBox _expiry = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90 };
     private readonly CheckBox _openLink = Check("Open the link in the browser after upload");
 
+    // Translation
+    private readonly ComboBox _trProvider = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 320 };
+    private readonly Label _trProviderNote = Note(string.Empty);
+    private readonly TextBox _trModel = new() { Dock = DockStyle.Fill };
+    private readonly TextBox _trBaseUrl = new() { Dock = DockStyle.Fill };
+    private readonly TextBox _trApiKey = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
+    private readonly CheckBox _trShowKey = Check("Show API key");
+    private readonly LinkLabel _trKeyLink = new() { AutoSize = true, Margin = new Padding(12, 4, 0, 0), LinkColor = Theme.Accent };
+    private readonly Button _trTest = new() { Text = "Test connection", AutoSize = true };
+    private readonly Label _trTestResult = new()
+    {
+        AutoSize = true,
+        MaximumSize = new Size(450, 0),
+        ForeColor = Theme.SubtleText,
+        Margin = new Padding(0, 6, 0, 4),
+    };
+    private readonly Dictionary<TranslationProviderKind, TranslationProviderProfile> _trProfiles = new();
+    private readonly Dictionary<TranslationProviderKind, string> _trKeys = new();
+    private TranslationProviderKind _uiTranslationProvider = TranslationProviderKind.OpenRouter;
+    private bool _trTesting;
+
     private bool _loading;
     private int _suspendCount;
 
@@ -93,6 +114,7 @@ public sealed class SettingsForm : Form
         _tabs.TabPages.Add(BuildOutput());
         _tabs.TabPages.Add(BuildHotkeys());
         _tabs.TabPages.Add(BuildUpload());
+        _tabs.TabPages.Add(BuildTranslation());
         _tabs.TabPages.Add(BuildAbout());
 
         Controls.Add(_tabs);
@@ -283,6 +305,36 @@ public sealed class SettingsForm : Form
         return page;
     }
 
+    private TabPage BuildTranslation()
+    {
+        var t = NewPage("Translation", out var page);
+        foreach (var info in TranslationProviders.All) _trProvider.Items.Add(info.DisplayName);
+        _trProvider.SelectedIndexChanged += (_, _) => Ui.Guard("Translation provider change", OnTranslationProviderChanged);
+
+        AddRow(t, "Provider", _trProvider);
+        AddRow(t, null, _trProviderNote);
+        AddRow(t, "Model", _trModel);
+        AddRow(t, null, Note("Use a vision-capable model. The defaults are current at release and can be edited."));
+        AddRow(t, "API key", _trApiKey);
+
+        _trShowKey.Margin = new Padding(0, 4, 12, 4);
+        _trShowKey.CheckedChanged += (_, _) => _trApiKey.UseSystemPasswordChar = !_trShowKey.Checked;
+        _trKeyLink.LinkClicked += (_, _) => Ui.Guard("Open provider key page", OpenTranslationKeyPage);
+        AddRow(t, null, Row(_trShowKey, _trKeyLink));
+
+        AddRow(t, "Base URL", _trBaseUrl);
+        AddRow(t, null, Note("Advanced: keep the provider default unless you use a proxy, gateway or self-hosted endpoint."));
+        AddRow(t, null, Spacer(4));
+
+        _trTest.Click += (_, _) => TestTranslation();
+        AddRow(t, null, Row(_trTest));
+        _trTestResult.Visible = false;
+        AddRow(t, null, _trTestResult);
+        AddRow(t, null, Note("Screenshots are sent to this provider only when you press Translate. " +
+                             "API keys are encrypted with Windows DPAPI and stored locally; they are never written to settings.json."));
+        return page;
+    }
+
     private TabPage BuildAbout()
     {
         var t = NewPage("About", out var page);
@@ -299,7 +351,7 @@ public sealed class SettingsForm : Form
             Margin = new Padding(0, 0, 12, 0),
         };
         var title = new Label { Text = $"QuickShot {version}", AutoSize = true, Font = new Font(Theme.FontName, 13F, FontStyle.Bold), Margin = new Padding(0, 4, 0, 0) };
-        var subtitle = Note("Lightweight screenshot tool with editor, hotkeys and temporary share links.");
+        var subtitle = Note("Lightweight screenshot tool with editor, hotkeys, AI translation and temporary share links.");
         var head = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 2, Margin = new Padding(0, 0, 0, 10) };
         head.Controls.Add(icon, 0, 0);
         head.SetRowSpan(icon, 2);
@@ -400,6 +452,7 @@ public sealed class SettingsForm : Form
             _expiry.SelectedItem = LitterboxExpiries.Contains(s.LitterboxExpiry) ? s.LitterboxExpiry : "24h";
             _openLink.Checked = s.OpenLinkInBrowserAfterUpload;
 
+            LoadTranslationSettings();
             UpdatePreview();
             UpdateQualityEnabled();
             UpdateExpiryEnabled();
@@ -464,6 +517,31 @@ public sealed class SettingsForm : Form
         s.UploadProvider = _providers.FirstOrDefault(p => p.Value.Checked).Key;
         s.LitterboxExpiry = _expiry.SelectedItem as string ?? "24h";
         s.OpenLinkInBrowserAfterUpload = _openLink.Checked;
+
+        StoreTranslationUi(_uiTranslationProvider);
+        s.TranslationProfiles ??= new();
+        foreach (var info in TranslationProviders.All)
+        {
+            var profile = _trProfiles.TryGetValue(info.Kind, out var known) ? known : new TranslationProviderProfile();
+            s.TranslationProfiles[info.Kind] = new TranslationProviderProfile
+            {
+                Model = string.IsNullOrWhiteSpace(profile.Model) ? info.DefaultModel : profile.Model.Trim(),
+                BaseUrl = string.IsNullOrWhiteSpace(profile.BaseUrl) ? info.DefaultBaseUrl : profile.BaseUrl.Trim(),
+            };
+        }
+        s.TranslationProvider = _uiTranslationProvider;
+        try
+        {
+            _services.Translation.SaveApiKeys(_trKeys);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Saving the translation API keys failed.", ex);
+            SelectTab(SettingsTab.Translation);
+            MessageBox.Show(this, $"Could not save the translation API key securely:\n{ex.Message}", "QuickShot",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
+        }
 
         _loading = true; // ignore our own Changed notification
         try { _services.Settings.Save(); }
@@ -587,6 +665,137 @@ public sealed class SettingsForm : Form
 
     private void UpdateExpiryEnabled() =>
         _expiry.Enabled = _providers.TryGetValue(UploadProviderKind.Litterbox, out var rb) && rb.Checked;
+
+    // ------------------------------------------------------------------------------------------------
+    // Translation helpers
+    // ------------------------------------------------------------------------------------------------
+
+    private void LoadTranslationSettings()
+    {
+        _trProfiles.Clear();
+        _trKeys.Clear();
+        var s = _services.Settings.Current;
+        foreach (var info in TranslationProviders.All)
+        {
+            s.TranslationProfiles.TryGetValue(info.Kind, out var stored);
+            _trProfiles[info.Kind] = new TranslationProviderProfile
+            {
+                Model = string.IsNullOrWhiteSpace(stored?.Model) ? info.DefaultModel : stored!.Model.Trim(),
+                BaseUrl = string.IsNullOrWhiteSpace(stored?.BaseUrl) ? info.DefaultBaseUrl : stored!.BaseUrl.Trim(),
+            };
+            _trKeys[info.Kind] = _services.Translation.GetApiKey(info.Kind);
+        }
+
+        _uiTranslationProvider = TranslationProviders.IndexOf(s.TranslationProvider) >= 0
+            ? s.TranslationProvider
+            : TranslationProviderKind.OpenRouter;
+        _trProvider.SelectedIndex = TranslationProviders.IndexOf(_uiTranslationProvider);
+        LoadTranslationUi();
+        _trTestResult.Text = string.Empty;
+        _trTestResult.Visible = false;
+    }
+
+    private void OnTranslationProviderChanged()
+    {
+        if (_loading || _trTesting) return;
+        int index = _trProvider.SelectedIndex;
+        if (index < 0 || index >= TranslationProviders.All.Count) return;
+        var next = TranslationProviders.All[index].Kind;
+        if (next == _uiTranslationProvider) return;
+
+        StoreTranslationUi(_uiTranslationProvider);
+        _uiTranslationProvider = next;
+        LoadTranslationUi();
+        _trTestResult.Text = string.Empty;
+        _trTestResult.Visible = false;
+    }
+
+    private void LoadTranslationUi()
+    {
+        var info = TranslationProviders.Get(_uiTranslationProvider);
+        _trProfiles.TryGetValue(_uiTranslationProvider, out var profile);
+        _trModel.Text = string.IsNullOrWhiteSpace(profile?.Model) ? info.DefaultModel : profile!.Model;
+        _trBaseUrl.Text = string.IsNullOrWhiteSpace(profile?.BaseUrl) ? info.DefaultBaseUrl : profile!.BaseUrl;
+        _trApiKey.Text = _trKeys.TryGetValue(_uiTranslationProvider, out var key) ? key : string.Empty;
+        _trProviderNote.Text = info.Description;
+        _trApiKey.PlaceholderText = info.RequiresApiKey ? "Required" : "Optional";
+        _trKeyLink.Text = info.KeyLinkText;
+        _trKeyLink.Tag = info.KeyUrl;
+        _trKeyLink.Visible = !string.IsNullOrWhiteSpace(info.KeyUrl);
+        _trShowKey.Checked = false;
+        _trApiKey.UseSystemPasswordChar = true;
+    }
+
+    private void StoreTranslationUi(TranslationProviderKind provider)
+    {
+        if (!_trProfiles.TryGetValue(provider, out var profile))
+        {
+            profile = new TranslationProviderProfile();
+            _trProfiles[provider] = profile;
+        }
+        profile.Model = _trModel.Text.Trim();
+        profile.BaseUrl = _trBaseUrl.Text.Trim();
+        _trKeys[provider] = _trApiKey.Text.Trim();
+    }
+
+    private void SetTranslationInputsEnabled(bool enabled)
+    {
+        _trProvider.Enabled = _trModel.Enabled = _trBaseUrl.Enabled = _trApiKey.Enabled =
+            _trShowKey.Enabled = _trKeyLink.Enabled = _trTest.Enabled = enabled;
+    }
+
+    private void OpenTranslationKeyPage()
+    {
+        if (_trKeyLink.Tag is string url && Uri.TryCreate(url, UriKind.Absolute, out _)) Ui.OpenUrl(url);
+    }
+
+    private async void TestTranslation()
+    {
+        if (_trTesting) return;
+        StoreTranslationUi(_uiTranslationProvider);
+        var provider = _uiTranslationProvider;
+        var profile = _trProfiles[provider];
+        var info = TranslationProviders.Get(provider);
+        _trTesting = true;
+        SetTranslationInputsEnabled(false);
+        _trTestResult.Visible = true;
+        _trTestResult.ForeColor = Theme.SubtleText;
+        _trTestResult.Text = $"Testing {info.DisplayName} with a tiny generated image…";
+        try
+        {
+            var result = await _services.Translation.TestAsync(provider, profile.BaseUrl, profile.Model, _trKeys[provider]);
+            if (IsDisposed) return;
+            if (result.Success)
+            {
+                string translated = string.Join(' ', (result.TranslatedText ?? string.Empty)
+                    .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                if (translated.Length > 160) translated = translated[..160] + "…";
+                _trTestResult.ForeColor = Color.FromArgb(0x2E, 0x7D, 0x32);
+                _trTestResult.Text = translated.Length > 0
+                    ? $"✓ Connected. The test image translated to: {translated}"
+                    : "✓ Connected, but no text was returned. The model may not support images.";
+            }
+            else
+            {
+                _trTestResult.ForeColor = Theme.Error;
+                _trTestResult.Text = "⚠ " + (result.Error ?? "The translation test failed.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Translating the test image failed.", ex);
+            if (!IsDisposed)
+            {
+                _trTestResult.ForeColor = Theme.Error;
+                _trTestResult.Text = "⚠ " + ex.Message;
+            }
+        }
+        finally
+        {
+            _trTesting = false;
+            if (!IsDisposed) SetTranslationInputsEnabled(true);
+        }
+    }
 
     // ------------------------------------------------------------------------------------------------
     // Hotkey helpers

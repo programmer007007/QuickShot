@@ -191,4 +191,4 @@ internal sealed record HotkeyAction(
 }
 
 /// <summary>Settings tabs, used to open <see cref="SettingsForm"/> on a given page.</summary>
-public enum SettingsTab { General, Output, Hotkeys, Upload, About }
+public enum SettingsTab { General, Output, Hotkeys, Upload, Translation, About }

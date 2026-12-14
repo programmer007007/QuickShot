@@ -36,6 +36,7 @@ public sealed class TrayApplicationContext : ApplicationContext
     public TrayApplicationContext(AppServices services, bool startMinimized, CaptureMode? startupCapture)
     {
         _services = services;
+        services.OpenSettings = ShowSettings;
         _invoker.CreateControl(); // a handle on the UI thread for marshalling (BeginInvoke)
         _ = _invoker.Handle;
 

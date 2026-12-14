@@ -9,6 +9,7 @@ public static class AppPaths
 
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");
     public static string HistoryFile => Path.Combine(DataDir, "history.json");
+    public static string TranslationSecretsFile => Path.Combine(DataDir, "translation-secrets.dat");
     public static string LogDir => Ensure(Path.Combine(DataDir, "logs"));
     public static string TempDir => Ensure(Path.Combine(Path.GetTempPath(), AppName));
 

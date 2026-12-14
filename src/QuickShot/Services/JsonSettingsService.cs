@@ -102,6 +102,7 @@ public sealed class JsonSettingsService : ISettingsService
         if (!Enum.IsDefined(s.ImageFormat)) s.ImageFormat = defaults.ImageFormat;
         if (!Enum.IsDefined(s.UploadProvider)) s.UploadProvider = defaults.UploadProvider;
         if (!Enum.IsDefined(s.AfterCapture)) s.AfterCapture = defaults.AfterCapture;
+        NormalizeTranslation(s, defaults);
 
         // A JSON null would leave these null despite the non-nullable annotation; empty means "disabled".
         s.HotkeyRegion ??= string.Empty;
@@ -110,6 +111,29 @@ public sealed class JsonSettingsService : ISettingsService
         s.HotkeyActiveMonitor ??= string.Empty;
         s.HotkeyLastRegion ??= string.Empty;
         s.HotkeyOpenMainWindow ??= string.Empty;
+    }
+
+    /// <summary>Repairs the provider map and fills missing provider defaults.</summary>
+    private static void NormalizeTranslation(AppSettings s, AppSettings defaults)
+    {
+        if (!Enum.IsDefined(s.TranslationProvider)) s.TranslationProvider = defaults.TranslationProvider;
+        s.TranslationProfiles ??= new();
+
+        foreach (var kind in s.TranslationProfiles.Keys.Where(k => !Enum.IsDefined(k)).ToList())
+            s.TranslationProfiles.Remove(kind);
+
+        foreach (var info in TranslationProviders.All)
+        {
+            if (!s.TranslationProfiles.TryGetValue(info.Kind, out var profile) || profile is null)
+            {
+                profile = new TranslationProviderProfile();
+                s.TranslationProfiles[info.Kind] = profile;
+            }
+            if (string.IsNullOrWhiteSpace(profile.Model)) profile.Model = info.DefaultModel;
+            if (string.IsNullOrWhiteSpace(profile.BaseUrl)) profile.BaseUrl = info.DefaultBaseUrl;
+            profile.Model = profile.Model.Trim();
+            profile.BaseUrl = profile.BaseUrl.Trim();
+        }
     }
 
     /// <summary>Writes <paramref name="contents"/> to a sibling .tmp file, then swaps it into place.</summary>

@@ -20,6 +20,7 @@ internal static class EditorTheme
     public static readonly Color TextDim = Color.FromArgb(0x6B, 0x72, 0x7A);
     public static readonly Color Error = Color.FromArgb(0xC6, 0x28, 0x28);
     public static readonly Color LinkPanel = Color.FromArgb(0xEE, 0xF5, 0xFD);
+    public static readonly Color TranslatePanel = Color.FromArgb(0xEF, 0xF7, 0xF2);
 
     private static string? _glyphFamily;
 

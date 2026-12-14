@@ -111,6 +111,30 @@ public interface IOcrService
     Task<string> RecognizeAsync(Bitmap image, CancellationToken ct = default);
 }
 
+public interface ITranslationService
+{
+    /// <summary>True when the active provider has a model, a valid base URL and (when required) an API key.</summary>
+    bool IsConfigured { get; }
+
+    /// <summary>Display name of the active provider.</summary>
+    string ProviderDisplayName { get; }
+
+    /// <summary>Returns the saved API key for a provider, or an empty string.</summary>
+    string GetApiKey(TranslationProviderKind provider);
+
+    /// <summary>Encrypts and persists API keys. Empty values remove a provider's saved key.</summary>
+    void SaveApiKeys(IReadOnlyDictionary<TranslationProviderKind, string> apiKeys);
+
+    /// <summary>
+    /// Reads every visible text in <paramref name="image"/> and translates it to English.
+    /// Never throws for network/provider failures; inspect <see cref="TranslationResult.Error"/> instead.
+    /// </summary>
+    Task<TranslationResult> TranslateAsync(Bitmap image, CancellationToken ct = default);
+
+    /// <summary>Tests unsaved provider/model/key values with a tiny generated test image.</summary>
+    Task<TranslationResult> TestAsync(TranslationProviderKind provider, string baseUrl, string model, string apiKey, CancellationToken ct = default);
+}
+
 public interface ICaptureWorkflow
 {
     /// <summary>Runs a full capture: optional delay → capture/select → after-capture behaviour.</summary>

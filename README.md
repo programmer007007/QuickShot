@@ -4,7 +4,7 @@ A fast, lightweight screenshot tool for Windows that lives in the system tray. P
 
 ## Download & install
 
-1. Download **`QuickShot-Setup-1.1.0.exe`** from the [Releases](https://github.com/programmer007007/QuickShot/releases) page.
+1. Download **`QuickShot-Setup-1.2.0.exe`** from the [Releases](https://github.com/programmer007007/QuickShot/releases) page.
 2. Run it and follow the wizard. No admin rights are needed; it installs for the current user by default.
    - Optional: **Create a desktop shortcut**
    - Optional: **Start QuickShot when Windows starts**
@@ -63,9 +63,24 @@ After a capture, the editor opens. It asks what you want to do, and every main a
 | **Temp file** | `Ctrl+T` | Saves to the temp folder and copies the file path and the file itself (paste straight into Explorer or chat apps) |
 | **Pin** | `Ctrl+P` | Pins the screenshot on top of all windows |
 | **Text (OCR)** | `Ctrl+O` | Extracts the text from the image (Windows built-in OCR) and copies it |
+| **Translate** | `Ctrl+Shift+O` | Reads the text with a vision model and shows an English translation |
 | **Discard** | `Esc` | Closes the editor (asks first if you have unsaved annotations) |
 
 Save, Save As and Copy close the editor automatically. Tick **Keep open** to stay in it.
+
+#### Translate to English
+**Translate** sends the screenshot to the AI provider you configure and gets back the detected language,
+the original text and an English translation in one request. Because a vision model reads the image
+directly, it does not need language packs installed, and it works with any language (or mix of languages)
+the model can read. It also avoids the transcription errors that local OCR can introduce on small,
+stylised or mixed-language text.
+
+- The result opens in a panel under the toolbar: **Copy English**, **Show original**, **Hide**.
+- While translating, **Cancel** (or `Esc`) stops the request.
+- If no provider is configured, QuickShot offers to open **Settings → Translation**.
+- Screenshots are sent to the selected provider only when you click **Translate**.
+
+![QuickShot editor showing an English translation of Chinese screenshot text](docs/translation-panel.png)
 
 #### Annotation tools
 | Tool | Key | Tool | Key |
@@ -174,6 +189,18 @@ Choose what happens right after you take a screenshot:
   - Duplicate combinations are flagged.
   - If another app already uses a combination, QuickShot tells you which one.
 - **Upload:** choose the host and the link lifetime, and optionally open the link in the browser after upload.
+- **Translation:** choose the provider, model, base URL and API key used by **Translate**.
+  - Built-in providers: **OpenRouter, OpenAI, Anthropic (Claude), Google Gemini, Groq, Mistral AI,
+    DeepSeek, xAI (Grok), Together AI, Cerebras, Ollama** (local), and any **custom OpenAI-compatible**
+    endpoint.
+  - **Test connection** sends a tiny generated image ("Hola mundo") and reports the translated result.
+  - API keys are encrypted with Windows DPAPI (current-user scope) and stored in
+    `%AppData%\QuickShot\translation-secrets.dat`; they are never written to `settings.json`.
+  - For Ollama, pull a vision model first, for example `ollama pull qwen2.5vl:7b`.
+  - A vision-capable model is required. The model and base URL can be edited if a provider changes
+    its defaults.
+
+  ![Translation settings: provider, model, API key and base URL](docs/translation-settings.png)
 
 ### Other
 - **Single instance:** launching QuickShot again just brings up the running copy.
@@ -202,7 +229,7 @@ dotnet build QuickShot.sln -c Release
 dotnet test tests/QuickShot.Tests/QuickShot.Tests.csproj
 
 # Tests + self-contained exe + installer -> artifacts\installer\QuickShot-Setup-<version>.exe
-.\build.ps1 -Version 1.1.0 -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+.\build.ps1 -Version 1.2.0 -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 ```
 
 ### Project layout
@@ -210,8 +237,8 @@ dotnet test tests/QuickShot.Tests/QuickShot.Tests.csproj
 src/QuickShot/
   Core/       contracts, models, settings, paths, logging
   Capture/    screen capture, window detection, selection overlay
-  Editor/     editor window, annotations, undo/redo, pins, OCR
-  Services/   settings storage, global hotkeys, autostart, history, saving, uploads, notifications
+  Editor/     editor window, annotations, undo/redo, pins, OCR, translation panel
+  Services/   settings storage, global hotkeys, autostart, history, saving, uploads, notifications, translation
   UI/         tray icon, main window, settings window, capture workflow
 tests/QuickShot.Tests/   xUnit tests
 installer/QuickShot.iss  Inno Setup script

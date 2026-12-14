@@ -19,8 +19,15 @@ public sealed class AppServices : IDisposable
     public IRegionSelector RegionSelector { get; }
     public IPinService Pins { get; }
     public IOcrService Ocr { get; }
+    public ITranslationService Translation { get; }
     public IEditorLauncher Editor { get; }
     public ICaptureWorkflow Workflow { get; }
+
+    /// <summary>
+    /// Set by the tray application so windows (the editor, for example) can open a Settings tab.
+    /// May be null in unit tests or before the tray is created.
+    /// </summary>
+    public Action<SettingsTab>? OpenSettings { get; set; }
 
     /// <summary>Raised (on a background thread) when a second instance asks this one to show its window.</summary>
     public event EventHandler? ActivationRequested;
@@ -38,6 +45,7 @@ public sealed class AppServices : IDisposable
         RegionSelector = new RegionSelector(Settings);
         Pins = new PinService(Output);
         Ocr = new OcrService();
+        Translation = new TranslationService(Settings, new TranslationSecretStore(AppPaths.TranslationSecretsFile));
         Editor = new EditorLauncher(this);
         Workflow = new CaptureWorkflow(this);
     }
