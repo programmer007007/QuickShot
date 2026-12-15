@@ -137,6 +137,24 @@ public interface ITranslationService
     /// </summary>
     Task<ImageExplanationResult> ExplainAsync(Bitmap image, CancellationToken ct = default);
 
+    /// <summary>True when an Exa API key has been saved for web-grounded Ask answers.</summary>
+    bool HasExaKey { get; }
+
+    /// <summary>Returns the saved Exa API key, or an empty string.</summary>
+    string GetExaApiKey();
+
+    /// <summary>Encrypts and persists the Exa API key. An empty value removes it.</summary>
+    void SaveExaApiKey(string apiKey);
+
+    /// <summary>
+    /// Answers a question about <paramref name="image"/> with the same vision provider. When
+    /// <paramref name="useWebSearch"/> is true, the model may look up outside facts through Exa
+    /// (if the question needs them) and the answer cites the numbered <see cref="AskSource"/>s.
+    /// Never throws for network/provider failures; inspect <see cref="ImageQuestionResult.Error"/> instead.
+    /// </summary>
+    Task<ImageQuestionResult> AskAsync(Bitmap image, string question, bool useWebSearch = false,
+        CancellationToken ct = default, IProgress<string>? progress = null);
+
     /// <summary>Tests unsaved provider/model/key values with a tiny generated test image.</summary>
     Task<TranslationResult> TestAsync(TranslationProviderKind provider, string baseUrl, string model, string apiKey, CancellationToken ct = default);
 }

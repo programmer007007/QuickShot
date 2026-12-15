@@ -105,6 +105,23 @@ public sealed record ImageExplanationResult(bool Success, string? Explanation, s
     public static ImageExplanationResult Fail(string error) => new(false, null, error);
 }
 
+/// <summary>One numbered web source returned by Exa and shown under a grounded answer.</summary>
+public sealed record AskSource(int Index, string Title, string Url, string? Snippet = null, string? PublishedDate = null);
+
+/// <summary>Result of asking a question about a screenshot, optionally grounded with an Exa web search.</summary>
+public sealed record ImageQuestionResult(
+    bool Success,
+    string? Answer,
+    string? Error,
+    bool WebSearchUsed = false,
+    IReadOnlyList<AskSource>? Sources = null)
+{
+    public static ImageQuestionResult Ok(string answer, bool webSearchUsed = false, IReadOnlyList<AskSource>? sources = null) =>
+        new(true, answer, null, webSearchUsed, sources);
+
+    public static ImageQuestionResult Fail(string error) => new(false, null, error);
+}
+
 public sealed class HistoryEntry
 {
     public DateTime Timestamp { get; set; }
@@ -153,6 +170,8 @@ public sealed class AppSettings
     public TranslationProviderKind TranslationProvider { get; set; } = TranslationProviderKind.OpenRouter;
     /// <summary>Model and endpoint per provider. Empty strings fall back to the provider defaults.</summary>
     public Dictionary<TranslationProviderKind, TranslationProviderProfile> TranslationProfiles { get; set; } = new();
+    /// <summary>Whether the Ask panel's "Search the web with Exa" option was last left ticked.</summary>
+    public bool AskUseExa { get; set; } = false;
 
     // Global hotkeys (HotkeyBinding text form; empty = disabled)
     public string HotkeyRegion { get; set; } = "Ctrl+PrintScreen";

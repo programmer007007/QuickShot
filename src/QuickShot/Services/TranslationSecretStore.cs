@@ -9,15 +9,18 @@ namespace QuickShot.Services;
 
 /// <summary>
 /// Stores translation API keys in a small JSON file after encrypting each key with Windows DPAPI
-/// (current-user scope). Plain-text keys never reach settings.json. A corrupt entry is ignored and logged.
+/// (current-user scope). The optional Exa web-search key lives in the same vault. Plain-text keys never
+/// reach settings.json. A corrupt entry is ignored and logged.
 /// </summary>
 internal sealed class TranslationSecretStore
 {
     private const int CRYPTPROTECT_UI_FORBIDDEN = 0x1;
+    private const string ExaKeyName = "Exa";
 
     private readonly string _path;
     private readonly object _gate = new();
     private Dictionary<TranslationProviderKind, string> _keys = new();
+    private string _exaKey = string.Empty;
 
     /// <summary>Loads the vault from <paramref name="path"/> (missing/corrupt files are tolerated).</summary>
     public TranslationSecretStore(string path)
@@ -30,6 +33,12 @@ internal sealed class TranslationSecretStore
     public string GetApiKey(TranslationProviderKind provider)
     {
         lock (_gate) return _keys.TryGetValue(provider, out var key) ? key : string.Empty;
+    }
+
+    /// <summary>Returns the decrypted Exa API key, or an empty string.</summary>
+    public string GetExaApiKey()
+    {
+        lock (_gate) return _exaKey;
     }
 
     /// <summary>Encrypts and writes all non-empty keys and removes keys that are now empty.</summary>
@@ -46,12 +55,30 @@ internal sealed class TranslationSecretStore
 
             if (SameKeys(_keys, next)) return;
 
-            var onDisk = new Dictionary<string, string>();
-            foreach (var (kind, key) in next) onDisk[kind.ToString()] = Protect(key);
-            var json = JsonSerializer.Serialize(onDisk, new JsonSerializerOptions { WriteIndented = true });
-            JsonSettingsService.WriteAtomic(_path, json);
+            WriteLocked(next, _exaKey);
             _keys = next;
         }
+    }
+
+    /// <summary>Encrypts and writes the Exa API key, keeping the provider keys. An empty value removes it.</summary>
+    public void SaveExaApiKey(string apiKey)
+    {
+        lock (_gate)
+        {
+            string next = (apiKey ?? string.Empty).Trim();
+            if (string.Equals(next, _exaKey, StringComparison.Ordinal)) return;
+            WriteLocked(_keys, next);
+            _exaKey = next;
+        }
+    }
+
+    private void WriteLocked(Dictionary<TranslationProviderKind, string> keys, string exaKey)
+    {
+        var onDisk = new Dictionary<string, string>();
+        foreach (var (kind, key) in keys) onDisk[kind.ToString()] = Protect(key);
+        if (exaKey.Length > 0) onDisk[ExaKeyName] = Protect(exaKey);
+        var json = JsonSerializer.Serialize(onDisk, new JsonSerializerOptions { WriteIndented = true });
+        JsonSettingsService.WriteAtomic(_path, json);
     }
 
     private void Load()
@@ -63,9 +90,22 @@ internal sealed class TranslationSecretStore
             var onDisk = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
             if (onDisk is null) return;
             var loaded = new Dictionary<TranslationProviderKind, string>();
+            string loadedExa = string.Empty;
             foreach (var (name, cipher) in onDisk)
             {
                 if (string.IsNullOrWhiteSpace(cipher)) continue;
+                if (string.Equals(name, ExaKeyName, StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        loadedExa = Unprotect(cipher).Trim();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warn("Could not decrypt the saved Exa API key.", ex);
+                    }
+                    continue;
+                }
                 if (!Enum.TryParse<TranslationProviderKind>(name, ignoreCase: true, out var provider) ||
                     !Enum.IsDefined(provider))
                     continue;
@@ -79,11 +119,13 @@ internal sealed class TranslationSecretStore
                 }
             }
             _keys = loaded;
+            _exaKey = loadedExa;
         }
         catch (Exception ex)
         {
             Log.Warn($"Could not read the translation API key vault '{_path}'.", ex);
             _keys = new();
+            _exaKey = string.Empty;
         }
     }
 

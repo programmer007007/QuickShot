@@ -8,9 +8,13 @@ A fast, lightweight screenshot tool for Windows that lives in the system tray. P
 
 ![QuickShot editor with toolbar: Save, Copy, Get temp link, Pin, Text, Translate and annotation tools](docs/demo-editor.jpg)
 
-**Explain (new in 1.3.0):** one click describes what is in a screenshot, even a photo with no text.
+**Explain:** one click describes what is in a screenshot, even a photo with no text.
 
 ![QuickShot Explain describing a photo of a stone Mazu statue in front of a Chinese temple](docs/demo-explain.jpg)
+
+**Ask (new in 1.4.0):** type a question about the screenshot. Tick the Exa option when the answer may need outside facts, and the answer comes back with clickable sources.
+
+![QuickShot Ask answering who made the statue of David, why, and where it is](docs/demo_4.jpg)
 
 **Tray menu:** every capture mode and its hotkey, one right-click away.
 
@@ -18,7 +22,7 @@ A fast, lightweight screenshot tool for Windows that lives in the system tray. P
 
 ## Download & install
 
-1. Download **`QuickShot-Setup-1.3.0.exe`** from the [Releases](https://github.com/programmer007007/QuickShot/releases) page.
+1. Download **`QuickShot-Setup-1.4.0.exe`** from the [Releases](https://github.com/programmer007007/QuickShot/releases) page.
 2. Run it and follow the wizard. No admin rights are needed; it installs for the current user by default.
    - Optional: **Create a desktop shortcut**
    - Optional: **Start QuickShot when Windows starts**
@@ -79,6 +83,7 @@ After a capture, the editor opens. It asks what you want to do, and every main a
 | **Text (OCR)** | `Ctrl+O` | Extracts the text from the image (Windows built-in OCR) and copies it |
 | **Translate** | `Ctrl+Shift+O` | Reads the text with a vision model and shows an English translation |
 | **Explain** | `Ctrl+Shift+E` | Describes what the image is about and what is in it |
+| **Ask** | `Ctrl+Shift+A` | Lets you ask a question about the image; optionally uses Exa web search |
 | **Discard** | `Esc` | Closes the editor (asks first if you have unsaved annotations) |
 
 Save, Save As and Copy close the editor automatically. Tick **Keep open** to stay in it.
@@ -93,7 +98,7 @@ stylised or mixed-language text.
 - The result opens in a panel under the toolbar: **Copy English**, **Show original**, **Hide**.
 - While translating, **Cancel** (or `Esc`) stops the request.
 - If no provider is configured, QuickShot offers to open **Settings → Translation**.
-- Screenshots are sent to the selected provider only when you click **Translate** or **Explain**.
+- Screenshots are sent to the selected provider only when you click **Translate**, **Explain** or **Ask**.
 
 ![QuickShot editor showing an English translation of Chinese screenshot text](docs/translation-panel.png)
 
@@ -112,6 +117,30 @@ diagrams, UI screens and pages, not just text.
 It also works on photos with no text. Here it identifies a statue of Mazu and describes the temple behind it:
 
 ![QuickShot Explain describing a photo of a stone Mazu statue in front of a Chinese temple](docs/demo-explain.jpg)
+
+#### Ask about the image
+**Ask** opens a question box under the toolbar. Type anything about the screenshot and press **Ask** (or
+`Ctrl+Enter`). The same vision model answers using what it can see in the image, and you can edit the
+question and ask again without reopening the panel.
+
+- Tick **Search the web with Exa** before asking when the answer might need outside facts — for example
+  "who is this statue?", "is this product still supported?" or "where is this building?". The model first
+  decides whether a web search is actually needed and writes a few focused search queries. QuickShot runs
+  those through [Exa](https://exa.ai) and sends the results back to the model, which cites them as `[1]`,
+  `[2]`, … under the answer. If the image is enough to answer, Exa is not called.
+- Grounded answers list their **Sources** under the answer as clickable links. **Copy answer** copies the
+  answer together with those source links.
+- Exa is optional. Add an Exa API key under **Settings → Translation → Web search for Ask (Exa)**. You can
+  get a key from the [Exa dashboard](https://dashboard.exa.ai/api-keys). Only the question and the short
+  search queries are sent to Exa; the screenshot itself stays with your AI provider.
+- While asking or searching, **Cancel** (or `Esc`) stops the request. A failed request offers **Retry** and
+  **Settings**.
+- Ask uses the provider configured under **Settings → Translation**, just like Translate and Explain.
+
+Here it answers who the sculpture shows, who made it, why, and where it is. With the Exa option ticked, the
+model decided the image was enough on its own (“Answered from the image”), so no web search was run:
+
+![QuickShot Ask answering who made the statue of David, why, and where it is](docs/demo_4.jpg)
 
 #### Annotation tools
 | Tool | Key | Tool | Key |
@@ -220,7 +249,7 @@ Choose what happens right after you take a screenshot:
   - Duplicate combinations are flagged.
   - If another app already uses a combination, QuickShot tells you which one.
 - **Upload:** choose the host and the link lifetime, and optionally open the link in the browser after upload.
-- **Translation:** choose the provider, model, base URL and API key used by **Translate** and **Explain**.
+- **Translation:** choose the provider, model, base URL and API key used by **Translate**, **Explain** and **Ask**.
   - Built-in providers: **OpenRouter, OpenAI, Anthropic (Claude), Google Gemini, Groq, Mistral AI,
     DeepSeek, xAI (Grok), Together AI, Cerebras, Ollama** (local), and any **custom OpenAI-compatible**
     endpoint.
@@ -230,6 +259,8 @@ Choose what happens right after you take a screenshot:
   - For Ollama, pull a vision model first, for example `ollama pull qwen2.5vl:7b`.
   - A vision-capable model is required. The model and base URL can be edited if a provider changes
     its defaults.
+  - **Web search for Ask (Exa):** optional Exa API key used when **Search the web with Exa** is ticked in
+    the Ask panel. It is encrypted with Windows DPAPI and stored in the same local vault as the other keys.
 
   ![Translation settings: provider, model, API key and base URL](docs/translation-settings.png)
 
@@ -260,7 +291,7 @@ dotnet build QuickShot.sln -c Release
 dotnet test tests/QuickShot.Tests/QuickShot.Tests.csproj
 
 # Tests + self-contained exe + installer -> artifacts\installer\QuickShot-Setup-<version>.exe
-.\build.ps1 -Version 1.3.0 -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+.\build.ps1 -Version 1.4.0 -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 ```
 
 ### Project layout
@@ -268,7 +299,7 @@ dotnet test tests/QuickShot.Tests/QuickShot.Tests.csproj
 src/QuickShot/
   Core/       contracts, models, settings, paths, logging
   Capture/    screen capture, window detection, selection overlay
-  Editor/     editor window, annotations, undo/redo, pins, OCR, translation panel
+  Editor/     editor window, annotations, undo/redo, pins, OCR, AI result panel (translate / explain / ask)
   Services/   settings storage, global hotkeys, autostart, history, saving, uploads, notifications, translation
   UI/         tray icon, main window, settings window, capture workflow
 tests/QuickShot.Tests/   xUnit tests

@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Drawing;
+using System.Text;
 using QuickShot.Core;
 using QuickShot.UI;
 
@@ -41,7 +42,7 @@ public sealed class EditorForm : Form
 
     // Action bar
     private readonly FlowLayoutPanel _actionBar;
-    private readonly EditorButton _btnSave, _btnSaveAs, _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate, _btnExplain, _btnDiscard;
+    private readonly EditorButton _btnSave, _btnSaveAs, _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate, _btnExplain, _btnAsk, _btnDiscard;
     private readonly SegmentedToggle _fmtToggle;
     private readonly ComboBox _cmbQuality;
     private readonly CheckBox _chkKeepOpen;
@@ -62,6 +63,15 @@ public sealed class EditorForm : Form
     private readonly EditorButton _btnTranslateCopy, _btnTranslateShowOriginal, _btnTranslateSettings;
     private readonly EditorButton _btnTranslateRetry, _btnTranslateCancel, _btnTranslateHide;
 
+    // Ask input (shares the result panel above with Translate and Explain)
+    private readonly TableLayoutPanel _askInput;
+    private readonly TextBox _txtQuestion;
+    private readonly CheckBox _chkExa;
+    private readonly LinkLabel _lnkExaSetup;
+    private readonly EditorButton _btnAskSend;
+    private readonly Label _lblSources;
+    private readonly FlowLayoutPanel _sourcesFlow;
+
     // Annotation toolbar
     private readonly FlowLayoutPanel _toolBar;
     private readonly Dictionary<ToolKind, EditorButton> _toolButtons = new();
@@ -80,11 +90,14 @@ public sealed class EditorForm : Form
     private CancellationTokenSource? _uploadCts;
     private CancellationTokenSource? _translateCts;
     private AiTask _lastAiTask = AiTask.Translate;
+    private string _lastAskQuestion = string.Empty;
+    private bool _lastAskUseExa;
+    private IReadOnlyList<AskSource> _lastAskSources = Array.Empty<AskSource>();
     private string? _lastTarget;
     private bool _lastIsUrl;
     private int _placedDpi;
 
-    private enum AiTask { Translate, Explain }
+    private enum AiTask { Translate, Explain, Ask }
 
     /// <summary>Creates the editor. Takes ownership of <paramref name="image"/>.</summary>
     public EditorForm(AppServices services, Bitmap image, CaptureInfo info)
@@ -152,6 +165,9 @@ public sealed class EditorForm : Form
         _btnExplain = NewButton("Explain", "\uE890",
             "Explain what the image is about and what is in it (Ctrl+Shift+E). " +
             "Sends this image to your selected AI provider.", (_, _) => DoExplain());
+        _btnAsk = NewButton("Ask", "\uE8BD",
+            "Ask a question about this image (Ctrl+Shift+A). " +
+            "Turn on Exa web search to ground the answer in outside facts.", (_, _) => DoAsk());
 
         _chkKeepOpen = new CheckBox
         {
@@ -165,7 +181,7 @@ public sealed class EditorForm : Form
 
         _actionBar.Controls.AddRange(new Control[]
         {
-            _btnSave, _fmtToggle, _cmbQuality, _btnSaveAs, Separator(), _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate, _btnExplain,
+            _btnSave, _fmtToggle, _cmbQuality, _btnSaveAs, Separator(), _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate, _btnExplain, _btnAsk,
             Separator(), _chkKeepOpen, _btnDiscard,
         });
 
@@ -199,13 +215,14 @@ public sealed class EditorForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 4,
             BackColor = EditorTheme.TranslatePanel,
             Padding = new Padding(8, 4, 8, 6),
             Margin = Padding.Empty,
             Visible = false,
         };
         _translatePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _translatePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _translatePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _translatePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _translatePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -295,13 +312,93 @@ public sealed class EditorForm : Form
             MaximumSize = new Size(760, 0),
         };
 
+        // ------------------------------------------------------------ Ask input
+        _txtQuestion = new TextBox
+        {
+            Multiline = true,
+            AcceptsReturn = true,
+            WordWrap = true,
+            ScrollBars = ScrollBars.Vertical,
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = Color.White,
+            Height = 58,
+            MaxLength = 4000,
+            PlaceholderText = "Ask anything about this image…  (Ctrl+Enter to send)",
+            Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top,
+            Margin = new Padding(0, 2, 0, 4),
+        };
+        _chkExa = new CheckBox
+        {
+            Text = "Search the web with Exa",
+            AutoSize = true,
+            Margin = new Padding(0, 8, 0, 0),
+            ForeColor = EditorTheme.Text,
+        };
+        _tips.SetToolTip(_chkExa, "Let Exa search the web when the answer needs outside facts. " +
+                                   "Requires an Exa API key (Settings → Translation).");
+        _lnkExaSetup = new LinkLabel
+        {
+            Text = "Add Exa key…",
+            AutoSize = true,
+            LinkColor = EditorTheme.Accent,
+            ActiveLinkColor = EditorTheme.AccentPressed,
+            LinkBehavior = LinkBehavior.HoverUnderline,
+            TabStop = false,
+            Visible = false,
+            Margin = new Padding(8, 9, 0, 0),
+        };
+        _tips.SetToolTip(_lnkExaSetup, "Open Settings → Translation to add an Exa API key");
+        _lnkExaSetup.LinkClicked += (_, _) =>
+            RunAction("Open Exa settings", () => _services.OpenSettings?.Invoke(SettingsTab.Translation));
+        _btnAskSend = NewButton("Ask", "\uE8BD", "Send the question about this image (Ctrl+Enter)", (_, _) => SubmitAskQuestion());
+        _btnAskSend.Primary = true;
+        _btnAskSend.Margin = new Padding(4, 2, 0, 0);
+        var askFooter = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 4,
+            RowCount = 1,
+            Margin = Padding.Empty,
+            BackColor = Color.Transparent,
+        };
+        askFooter.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        askFooter.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        askFooter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        askFooter.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        askFooter.Controls.Add(_chkExa, 0, 0);
+        askFooter.Controls.Add(_lnkExaSetup, 1, 0);
+        askFooter.Controls.Add(new Panel { Width = 1, Height = 1, Margin = Padding.Empty, BackColor = Color.Transparent }, 2, 0);
+        askFooter.Controls.Add(_btnAskSend, 3, 0);
+
+        _askInput = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            BackColor = Color.Transparent,
+            Visible = false,
+        };
+        _askInput.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _askInput.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _askInput.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _askInput.Controls.Add(_txtQuestion, 0, 0);
+        _askInput.Controls.Add(askFooter, 0, 1);
+
+        _chkExa.Checked = settings.AskUseExa;
+        _chkExa.CheckedChanged += (_, _) => OnExaOptionChanged();
+
         _translateBody = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            RowCount = 4,
+            RowCount = 6,
             Margin = new Padding(0, 4, 0, 0),
             BackColor = Color.Transparent,
             Visible = false,
@@ -352,14 +449,38 @@ public sealed class EditorForm : Form
             TabStop = false,
             Visible = false,
         };
+        _lblSources = new Label
+        {
+            Text = "SOURCES · EXA WEB SEARCH",
+            AutoSize = true,
+            ForeColor = EditorTheme.TextDim,
+            Font = new Font("Segoe UI Semibold", 8F),
+            UseMnemonic = false,
+            Margin = new Padding(0, 4, 0, 2),
+            Visible = false,
+        };
+        _sourcesFlow = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 0, 2),
+            BackColor = Color.Transparent,
+            Visible = false,
+        };
         _translateBody.Controls.Add(_lblEnglish, 0, 0);
         _translateBody.Controls.Add(_txtTranslation, 0, 1);
         _translateBody.Controls.Add(_lblOriginal, 0, 2);
         _translateBody.Controls.Add(_txtOriginal, 0, 3);
+        _translateBody.Controls.Add(_lblSources, 0, 4);
+        _translateBody.Controls.Add(_sourcesFlow, 0, 5);
 
         _translatePanel.Controls.Add(translateHeader, 0, 0);
-        _translatePanel.Controls.Add(_lblTranslateError, 0, 1);
-        _translatePanel.Controls.Add(_translateBody, 0, 2);
+        _translatePanel.Controls.Add(_askInput, 0, 1);
+        _translatePanel.Controls.Add(_lblTranslateError, 0, 2);
+        _translatePanel.Controls.Add(_translateBody, 0, 3);
 
         // ------------------------------------------------------------ annotation toolbar
         _toolBar = NewBar(EditorTheme.Bar2, new Padding(8, 2, 8, 2));
@@ -539,7 +660,7 @@ public sealed class EditorForm : Form
     private static bool IsTextInputFocused()
     {
         var c = EditorNative.FocusedControl();
-        return c is TextBoxBase or ComboBox or NumericUpDown || c?.Parent is NumericUpDown;
+        return c is TextBoxBase or ComboBox or NumericUpDown or CheckBox || c?.Parent is NumericUpDown;
     }
 
     /// <summary>True while one of the read-only translation result boxes has keyboard focus.</summary>
@@ -588,6 +709,18 @@ public sealed class EditorForm : Form
             if (keyData == (Keys.Control | Keys.A)) { translationBox.SelectAll(); return true; }
         }
 
+        if (ReferenceEquals(EditorNative.FocusedControl(), _txtQuestion))
+        {
+            if (keyData == (Keys.Control | Keys.Enter)) { SubmitAskQuestion(); return true; }
+            if (keyData == Keys.Escape)
+            {
+                if (_translateCts is not null) _translateCts.Cancel();
+                else HideAskPanel();
+                return true;
+            }
+            if (keyData == Keys.Enter) return false; // let the multiline question box add a new line
+        }
+
         bool textFocus = IsTextInputFocused();
 
         // Ctrl shortcuts that work everywhere.
@@ -601,6 +734,7 @@ public sealed class EditorForm : Form
             case Keys.Control | Keys.O: if (_btnOcr.Visible) DoOcr(); return true;
             case Keys.Control | Keys.Shift | Keys.O: DoTranslate(); return true;
             case Keys.Control | Keys.Shift | Keys.E: DoExplain(); return true;
+            case Keys.Control | Keys.Shift | Keys.A: DoAsk(); return true;
             case Keys.Control | Keys.D0: case Keys.Control | Keys.NumPad0: _canvas.FitToWindow(); return true;
             case Keys.Control | Keys.D1: case Keys.Control | Keys.NumPad1: _canvas.SetZoom(1f, null); return true;
             case Keys.Control | Keys.Oemplus: case Keys.Control | Keys.Add: _canvas.ZoomBy(1.25f); return true;
@@ -1062,7 +1196,7 @@ public sealed class EditorForm : Form
         }
     }
 
-    // ================================================================= AI actions (translate / explain)
+    // ================================================================= AI actions (translate / explain / ask)
 
     private bool EnsureAiConfigured()
     {
@@ -1076,7 +1210,7 @@ public sealed class EditorForm : Form
         }
 
         var answer = MessageBox.Show(this,
-            "Translate and Explain need a vision-capable AI provider and an API key.\n\n" +
+            "Translate, Explain and Ask need a vision-capable AI provider and an API key.\n\n" +
             "Open Settings → Translation to choose a provider and add your credentials?",
             "QuickShot AI", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (answer == DialogResult.Yes)
@@ -1097,10 +1231,117 @@ public sealed class EditorForm : Form
 
     private async void DoExplain() => await RunAiTaskAsync(AiTask.Explain);
 
+    private bool SafeHasExaKey()
+    {
+        try { return _services.Translation.HasExaKey; }
+        catch (Exception ex) { Log.Warn("Checking the Exa configuration failed", ex); return false; }
+    }
+
+    private void UpdateExaSetupLink() => _lnkExaSetup.Visible = _chkExa.Checked && !SafeHasExaKey();
+
+    private void OnExaOptionChanged()
+    {
+        if (IsDisposed) return;
+        try
+        {
+            _services.Settings.Current.AskUseExa = _chkExa.Checked;
+            _services.Settings.Save();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Saving the Ask web-search option failed", ex);
+        }
+        UpdateExaSetupLink();
+    }
+
+    private void DoAsk()
+    {
+        if (_translateCts is not null) return;
+        if (_translatePanel.Visible && _askInput.Visible)
+        {
+            // Already showing the question box (possibly with its last answer): just start typing.
+            _txtQuestion.Focus();
+            _txtQuestion.SelectionStart = _txtQuestion.TextLength;
+            return;
+        }
+        ShowAskEditor();
+    }
+
+    /// <summary>Opens the shared result panel in question-entry mode without sending anything.</summary>
+    private void ShowAskEditor()
+    {
+        _translatePanel.SuspendLayout();
+        _translatePanel.Visible = true;
+        _askInput.Visible = true;
+        _txtQuestion.ReadOnly = false;
+        _txtQuestion.Enabled = true;
+        _chkExa.Enabled = true;
+        _btnAskSend.Enabled = true;
+        _btnAskSend.Text = "Ask";
+        _translateProgress.Visible = false;
+        _lblTranslateError.Visible = false;
+        _translateBody.Visible = false;
+        _lblTranslateState.Text = "Ask a question about this image  ·  Ctrl+Enter to send";
+        _btnTranslateCopy.Visible = _btnTranslateShowOriginal.Visible = false;
+        _btnTranslateSettings.Visible = _btnTranslateRetry.Visible = _btnTranslateCancel.Visible = false;
+        _btnTranslateHide.Visible = true;
+        _tips.SetToolTip(_btnTranslateHide, "Close the Ask panel");
+        ClearAskSources();
+        UpdateExaSetupLink();
+        _translatePanel.ResumeLayout(true);
+        _translatePanel.PerformLayout();
+        _txtQuestion.Focus();
+    }
+
+    private void HideAskPanel()
+    {
+        if (_translateCts is not null)
+        {
+            _translateCts.Cancel();
+            return;
+        }
+        CloseTranslationPanel();
+    }
+
+    private async void SubmitAskQuestion()
+    {
+        if (_translateCts is not null) return;
+        string question = _txtQuestion.Text.Trim();
+        if (question.Length == 0)
+        {
+            SetLast("Type a question about the image first", null, false);
+            _txtQuestion.Focus();
+            return;
+        }
+        if (!EnsureAiConfigured()) return;
+
+        bool useExa = _chkExa.Checked;
+        if (useExa && !SafeHasExaKey())
+        {
+            var answer = MessageBox.Show(this,
+                "Web search with Exa needs an Exa API key.\n\n" +
+                "Open Settings → Translation to add your Exa API key?",
+                "QuickShot Ask", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (answer == DialogResult.Yes)
+            {
+                try { _services.OpenSettings?.Invoke(SettingsTab.Translation); }
+                catch (Exception ex) { Log.Warn("Opening Exa settings failed", ex); }
+            }
+            return;
+        }
+        await RunAskAsync(question, useExa);
+    }
+
     private void RetryAiTask()
     {
-        if (_lastAiTask == AiTask.Translate) DoTranslate();
-        else DoExplain();
+        switch (_lastAiTask)
+        {
+            case AiTask.Translate: DoTranslate(); break;
+            case AiTask.Explain: DoExplain(); break;
+            case AiTask.Ask:
+                if (_lastAskQuestion.Length > 0) _ = RunAskAsync(_lastAskQuestion, _lastAskUseExa);
+                break;
+        }
     }
 
     private async Task RunAiTaskAsync(AiTask task)
@@ -1114,7 +1355,7 @@ public sealed class EditorForm : Form
         string provider = SafeAiProviderName();
         try
         {
-            _btnTranslate.Enabled = _btnExplain.Enabled = false;
+            _btnTranslate.Enabled = _btnExplain.Enabled = _btnAsk.Enabled = false;
             if (task == AiTask.Translate) _btnTranslate.Text = "Translating…";
             else _btnExplain.Text = "Explaining…";
             ShowAiBusy(provider, task);
@@ -1196,7 +1437,85 @@ public sealed class EditorForm : Form
             {
                 _btnTranslate.Text = "Translate";
                 _btnExplain.Text = "Explain";
-                _btnTranslate.Enabled = _btnExplain.Enabled = true;
+                _btnTranslate.Enabled = _btnExplain.Enabled = _btnAsk.Enabled = true;
+            }
+        }
+    }
+
+    private async Task RunAskAsync(string question, bool useExa)
+    {
+        if (_translateCts is not null) return;
+        if (!EnsureAiConfigured()) return;
+
+        _lastAiTask = AiTask.Ask;
+        _lastAskQuestion = question;
+        _lastAskUseExa = useExa;
+        var cts = new CancellationTokenSource();
+        _translateCts = cts;
+        string provider = SafeAiProviderName();
+        try
+        {
+            _btnTranslate.Enabled = _btnExplain.Enabled = _btnAsk.Enabled = false;
+            _btnAsk.Text = "Asking…";
+            _txtQuestion.ReadOnly = true;
+            _chkExa.Enabled = false;
+            _btnAskSend.Enabled = false;
+            ShowAskBusy(provider, useExa);
+
+            using var img = RenderFlattened();
+            var progress = new Progress<string>(message =>
+            {
+                if (!IsDisposed && ReferenceEquals(_translateCts, cts) && _translateProgress.Visible)
+                    _lblTranslateState.Text = message;
+            });
+            var result = await _services.Translation.AskAsync(img, question, useExa, cts.Token, progress);
+            if (IsDisposed) return;
+            if (cts.IsCancellationRequested)
+            {
+                CloseTranslationPanel();
+                SetLast("Question cancelled", null, false);
+                return;
+            }
+            if (!result.Success)
+            {
+                ShowAiFailure(result.Error ?? "The question could not be answered.");
+                SetLast("Question failed", null, false, error: true);
+                return;
+            }
+
+            string answer = (result.Answer ?? string.Empty).Trim();
+            if (answer.Length == 0)
+            {
+                ShowAiFailure("The model returned an empty answer.");
+                SetLast("Question failed", null, false, error: true);
+                return;
+            }
+
+            ShowAskResult(answer, result, provider, useExa);
+            SetLast("Question answered ✓", null, false);
+            NotifyAiSuccess("Question answered", answer);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Editor Ask action failed", ex);
+            if (!IsDisposed)
+            {
+                ShowAiFailure(ex.Message);
+                SetLast("Question failed", null, false, error: true);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_translateCts, cts)) _translateCts = null;
+            cts.Dispose();
+            if (!IsDisposed)
+            {
+                _btnTranslate.Enabled = _btnExplain.Enabled = _btnAsk.Enabled = true;
+                _btnAsk.Text = "Ask";
+                _btnAskSend.Text = "Ask";
+                _btnAskSend.Enabled = true;
+                _txtQuestion.ReadOnly = false;
+                _chkExa.Enabled = true;
             }
         }
     }
@@ -1212,17 +1531,40 @@ public sealed class EditorForm : Form
     {
         _translatePanel.SuspendLayout();
         _translatePanel.Visible = true;
+        _askInput.Visible = false;
         _translateProgress.Visible = true;
         _lblTranslateState.Text = task == AiTask.Translate
             ? $"Reading and translating with {provider}…"
             : $"Reading and explaining with {provider}…";
         _lblTranslateError.Visible = false;
         _translateBody.Visible = false;
+        ClearAskSources();
         _btnTranslateCopy.Visible = _btnTranslateShowOriginal.Visible = false;
         _btnTranslateSettings.Visible = _btnTranslateRetry.Visible = false;
         _btnTranslateCancel.Visible = true;
         _btnTranslateHide.Visible = false;
         _translatePanel.ResumeLayout();
+    }
+
+    private void ShowAskBusy(string provider, bool useExa)
+    {
+        _translatePanel.SuspendLayout();
+        _translatePanel.Visible = true;
+        _askInput.Visible = true;
+        _btnAskSend.Text = "Asking…";
+        _translateProgress.Visible = true;
+        _lblTranslateState.Text = useExa
+            ? $"Researching with {provider} and Exa…"
+            : $"Asking {provider} about this image…";
+        _lblTranslateError.Visible = false;
+        _translateBody.Visible = false;
+        ClearAskSources();
+        _btnTranslateCopy.Visible = _btnTranslateShowOriginal.Visible = false;
+        _btnTranslateSettings.Visible = _btnTranslateRetry.Visible = false;
+        _btnTranslateCancel.Visible = true;
+        _btnTranslateHide.Visible = false;
+        _translatePanel.ResumeLayout();
+        _translatePanel.PerformLayout();
     }
 
     private void ShowTranslationResult(TranslationResult result)
@@ -1234,8 +1576,10 @@ public sealed class EditorForm : Form
 
         _translatePanel.SuspendLayout();
         _translatePanel.Visible = true;
+        _askInput.Visible = false;
         _translateProgress.Visible = false;
         _lblTranslateError.Visible = false;
+        ClearAskSources();
         _lblEnglish.Text = "ENGLISH";
         _txtTranslation.Height = 68;
         _btnTranslateCopy.Text = "Copy English";
@@ -1256,6 +1600,7 @@ public sealed class EditorForm : Form
         _btnTranslateSettings.Visible = false;
         _btnTranslateRetry.Visible = _btnTranslateCancel.Visible = false;
         _btnTranslateHide.Visible = true;
+        _tips.SetToolTip(_btnTranslateHide, "Hide the result panel");
         _translatePanel.ResumeLayout();
         _translatePanel.PerformLayout();
     }
@@ -1266,8 +1611,10 @@ public sealed class EditorForm : Form
 
         _translatePanel.SuspendLayout();
         _translatePanel.Visible = true;
+        _askInput.Visible = false;
         _translateProgress.Visible = false;
         _lblTranslateError.Visible = false;
+        ClearAskSources();
         _lblTranslateState.Text = $"What this image is about  ·  {provider}";
         _lblEnglish.Text = "EXPLANATION";
         _txtTranslation.Height = 140;
@@ -1283,24 +1630,112 @@ public sealed class EditorForm : Form
         _btnTranslateSettings.Visible = false;
         _btnTranslateRetry.Visible = _btnTranslateCancel.Visible = false;
         _btnTranslateHide.Visible = true;
+        _tips.SetToolTip(_btnTranslateHide, "Hide the result panel");
         _translatePanel.ResumeLayout();
         _translatePanel.PerformLayout();
+    }
+
+    private void ShowAskResult(string answer, ImageQuestionResult result, string provider, bool useExa)
+    {
+        var sources = result.Sources ?? Array.Empty<AskSource>();
+        _translatePanel.SuspendLayout();
+        _translatePanel.Visible = true;
+        _askInput.Visible = true;
+        _translateProgress.Visible = false;
+        _lblTranslateError.Visible = false;
+        _lblEnglish.Text = "ANSWER";
+        _txtTranslation.Height = 140;
+        _txtTranslation.Text = answer;
+        _txtTranslation.Select(0, 0);
+        _txtOriginal.Text = string.Empty;
+        _lblOriginal.Visible = _txtOriginal.Visible = false;
+        _btnTranslateShowOriginal.Visible = false;
+        _btnTranslateCopy.Text = "Copy answer";
+        _tips.SetToolTip(_btnTranslateCopy, "Copy the answer, including its sources");
+        _btnTranslateCopy.Visible = true;
+        _btnTranslateSettings.Visible = false;
+        _btnTranslateRetry.Visible = _btnTranslateCancel.Visible = false;
+        _btnTranslateHide.Visible = true;
+        _tips.SetToolTip(_btnTranslateHide, "Close the Ask panel");
+        _lblTranslateState.Text = result.WebSearchUsed
+            ? sources.Count > 0
+                ? $"Web-grounded with Exa  ·  {provider}"
+                : $"Exa found no results; answered from the image  ·  {provider}"
+            : useExa
+                ? $"Answered from the image  ·  {provider}"
+                : $"Answer  ·  {provider}";
+        PopulateAskSources(result);
+        _translateBody.Visible = true;
+        _translatePanel.ResumeLayout();
+        _translatePanel.PerformLayout();
+    }
+
+    private void PopulateAskSources(ImageQuestionResult result)
+    {
+        ClearAskSources();
+        var sources = result.Sources ?? Array.Empty<AskSource>();
+        _lastAskSources = sources;
+        if (!result.WebSearchUsed || sources.Count == 0) return;
+
+        int linkWidth = Math.Max(220, _translatePanel.ClientSize.Width - 40);
+        _sourcesFlow.SuspendLayout();
+        foreach (var source in sources)
+        {
+            string title = string.IsNullOrWhiteSpace(source.Title) ? source.Url : source.Title;
+            string host = Uri.TryCreate(source.Url, UriKind.Absolute, out var uri) ? uri.Host : string.Empty;
+            string label = $"[{source.Index}] {title}" + (host.Length > 0 ? $"  ·  {host}" : string.Empty);
+            string url = source.Url;
+            var link = new LinkLabel
+            {
+                Text = label,
+                AutoSize = true,
+                MaximumSize = new Size(linkWidth, 0),
+                LinkColor = EditorTheme.Accent,
+                ActiveLinkColor = EditorTheme.AccentPressed,
+                VisitedLinkColor = EditorTheme.Accent,
+                UseMnemonic = false,
+                Margin = new Padding(0, 0, 0, 1),
+            };
+            _tips.SetToolTip(link, url);
+            link.LinkClicked += (_, _) => RunAction("Open source", () => OpenUrl(url));
+            _sourcesFlow.Controls.Add(link);
+        }
+        _sourcesFlow.ResumeLayout();
+        _lblSources.Visible = _sourcesFlow.Visible = true;
+    }
+
+    private void ClearAskSources()
+    {
+        _lastAskSources = Array.Empty<AskSource>();
+        _sourcesFlow.SuspendLayout();
+        foreach (Control old in _sourcesFlow.Controls.Cast<Control>().ToArray()) old.Dispose();
+        _sourcesFlow.Controls.Clear();
+        _lblSources.Visible = _sourcesFlow.Visible = false;
+        _sourcesFlow.ResumeLayout();
     }
 
     private void ShowAiFailure(string error)
     {
         _translatePanel.SuspendLayout();
         _translatePanel.Visible = true;
+        _askInput.Visible = _lastAiTask == AiTask.Ask;
         _translateProgress.Visible = false;
         _translateBody.Visible = false;
+        ClearAskSources();
         _lblTranslateError.Text = "⚠ " + error;
         _lblTranslateError.Visible = true;
-        _lblTranslateState.Text = _lastAiTask == AiTask.Translate ? "Translation failed" : "Explanation failed";
+        _lblTranslateState.Text = _lastAiTask switch
+        {
+            AiTask.Translate => "Translation failed",
+            AiTask.Explain => "Explanation failed",
+            _ => "Question failed",
+        };
         _btnTranslateCopy.Visible = _btnTranslateShowOriginal.Visible = false;
         _btnTranslateSettings.Visible = true;
         _btnTranslateRetry.Visible = true;
         _btnTranslateCancel.Visible = false;
         _btnTranslateHide.Visible = true;
+        _tips.SetToolTip(_btnTranslateHide, "Hide the result panel");
         _translatePanel.ResumeLayout();
         _translatePanel.PerformLayout();
     }
@@ -1335,9 +1770,21 @@ public sealed class EditorForm : Form
     {
         string text = _txtTranslation.Text;
         if (text.Length == 0) return;
-        string copiedStatus = string.Equals(_lblEnglish.Text, "EXPLANATION", StringComparison.Ordinal)
-            ? "Explanation copied"
-            : "English translation copied";
+        bool isAnswer = string.Equals(_lblEnglish.Text, "ANSWER", StringComparison.Ordinal);
+        if (isAnswer && _lastAskSources.Count > 0)
+        {
+            var sb = new StringBuilder(text);
+            sb.AppendLine().AppendLine().AppendLine("Sources:");
+            foreach (var source in _lastAskSources)
+                sb.Append('[').Append(source.Index).Append("] ").AppendLine(source.Title)
+                    .Append("    ").AppendLine(source.Url);
+            text = sb.ToString().TrimEnd();
+        }
+        string copiedStatus = isAnswer
+            ? "Answer copied"
+            : string.Equals(_lblEnglish.Text, "EXPLANATION", StringComparison.Ordinal)
+                ? "Explanation copied"
+                : "English translation copied";
         RunAction("Copy AI result", () =>
         {
             ClipboardText(text);

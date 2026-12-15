@@ -77,6 +77,9 @@ public sealed class SettingsForm : Form
     };
     private readonly Dictionary<TranslationProviderKind, TranslationProviderProfile> _trProfiles = new();
     private readonly Dictionary<TranslationProviderKind, string> _trKeys = new();
+    private readonly TextBox _exaApiKey = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true, PlaceholderText = "Optional — for web-grounded Ask answers" };
+    private readonly CheckBox _exaShowKey = Check("Show Exa key");
+    private readonly LinkLabel _exaKeyLink = new() { AutoSize = true, Margin = new Padding(12, 4, 0, 0), LinkColor = Theme.Accent };
     private TranslationProviderKind _uiTranslationProvider = TranslationProviderKind.OpenRouter;
     private bool _trTesting;
 
@@ -314,7 +317,7 @@ public sealed class SettingsForm : Form
         AddRow(t, "Provider", _trProvider);
         AddRow(t, null, _trProviderNote);
         AddRow(t, "Model", _trModel);
-        AddRow(t, null, Note("Used by both Translate and Explain. Choose a vision-capable model; the defaults are current at release and can be edited."));
+        AddRow(t, null, Note("Used by Translate, Explain and Ask. Choose a vision-capable model; the defaults are current at release and can be edited."));
         AddRow(t, "API key", _trApiKey);
 
         _trShowKey.Margin = new Padding(0, 4, 12, 4);
@@ -330,7 +333,25 @@ public sealed class SettingsForm : Form
         AddRow(t, null, Row(_trTest));
         _trTestResult.Visible = false;
         AddRow(t, null, _trTestResult);
-        AddRow(t, null, Note("Screenshots are sent to this provider only when you press Translate or Explain. " +
+
+        AddRow(t, null, Spacer(10));
+        AddRow(t, null, new Label
+        {
+            Text = "Web search for Ask (Exa)",
+            AutoSize = true,
+            Font = new Font(Theme.FontName, 9.5F, FontStyle.Bold),
+            Margin = new Padding(0, 6, 0, 2),
+        });
+        AddRow(t, null, Note("Optional. Used only when \"Search the web with Exa\" is ticked in the Ask panel. " +
+                             "The question and a few short search queries written from the image are sent to Exa; the screenshot itself stays with the AI provider."));
+        AddRow(t, "Exa API key", _exaApiKey);
+        _exaShowKey.Margin = new Padding(0, 4, 12, 4);
+        _exaShowKey.CheckedChanged += (_, _) => _exaApiKey.UseSystemPasswordChar = !_exaShowKey.Checked;
+        _exaKeyLink.Text = "Get an Exa API key";
+        _exaKeyLink.LinkClicked += (_, _) => Ui.Guard("Open Exa key page",
+            () => Ui.OpenUrl("https://dashboard.exa.ai/api-keys"));
+        AddRow(t, null, Row(_exaShowKey, _exaKeyLink));
+        AddRow(t, null, Note("Screenshots are sent to this provider only when you press Translate, Explain or Ask. " +
                              "API keys are encrypted with Windows DPAPI and stored locally; they are never written to settings.json."));
         return page;
     }
@@ -533,12 +554,13 @@ public sealed class SettingsForm : Form
         try
         {
             _services.Translation.SaveApiKeys(_trKeys);
+            _services.Translation.SaveExaApiKey(_exaApiKey.Text);
         }
         catch (Exception ex)
         {
             Log.Error("Saving the translation API keys failed.", ex);
             SelectTab(SettingsTab.Translation);
-            MessageBox.Show(this, $"Could not save the translation API key securely:\n{ex.Message}", "QuickShot",
+            MessageBox.Show(this, $"Could not save the API keys securely:\n{ex.Message}", "QuickShot",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return false;
         }
@@ -685,6 +707,9 @@ public sealed class SettingsForm : Form
             };
             _trKeys[info.Kind] = _services.Translation.GetApiKey(info.Kind);
         }
+        _exaApiKey.Text = _services.Translation.GetExaApiKey();
+        _exaShowKey.Checked = false;
+        _exaApiKey.UseSystemPasswordChar = true;
 
         _uiTranslationProvider = TranslationProviders.IndexOf(s.TranslationProvider) >= 0
             ? s.TranslationProvider
