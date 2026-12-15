@@ -2,7 +2,7 @@
 
 A fast, lightweight screenshot tool for Windows that lives in the system tray. Press a key, drag over what you want, then save, copy or share a temporary link in one click. Built-in AI can translate, explain or answer questions about any screenshot.
 
-![QuickShot editor with toolbar: Save, Copy, Get temp link, Pin, Text, Translate and annotation tools](docs/demo-editor.jpg)
+![QuickShot editor with toolbar: Save, Copy, Get temp link, Pin, Text, Translate, Explain, Ask and annotation tools](docs/main_img.jpg)
 
 ## Download & install
 
