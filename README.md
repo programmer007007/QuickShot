@@ -227,6 +227,9 @@ Choose what happens right after you take a screenshot:
   - include cursor, magnifier
   - copy to clipboard after every capture
   - default delay, after-capture action
+
+  ![Settings, General tab: startup, sound, notifications, cursor, magnifier, delay and after-capture action](docs/settings-general.png)
+
 - **Output:**
   - **Save folder:** default `Pictures\QuickShot`.
   - **Format:** PNG, JPG or BMP, with a JPG quality setting.
@@ -242,13 +245,21 @@ Choose what happens right after you take a screenshot:
     | `{w}` `{h}` | Width and height |
     | `{counter}` | Auto-incrementing number |
 
+  ![Settings, Output tab: save folder, file name pattern with preview, format and JPG quality](docs/settings-output.png)
+
 - **Hotkeys:**
   - **Change a hotkey:** click a box and press the new combination.
   - **Clear a hotkey:** the × button, `Backspace` or `Del`.
   - **Reset to defaults.**
   - Duplicate combinations are flagged.
   - If another app already uses a combination, QuickShot tells you which one.
+
+  ![Settings, Hotkeys tab: one box per capture mode, with clear buttons and Reset to defaults](docs/settings-hotkeys.png)
+
 - **Upload:** choose the host and the link lifetime, and optionally open the link in the browser after upload.
+
+  ![Settings, Upload tab: Litterbox, tmpfiles.org or 0x0.st, link lifetime and open-in-browser option](docs/settings-upload.png)
+
 - **Translation:** choose the provider, model, base URL and API key used by **Translate**, **Explain** and **Ask**.
   - Built-in providers: **OpenRouter, OpenAI, Anthropic (Claude), Google Gemini, Groq, Mistral AI,
     DeepSeek, xAI (Grok), Together AI, Cerebras, Ollama** (local), and any **custom OpenAI-compatible**
@@ -262,7 +273,11 @@ Choose what happens right after you take a screenshot:
   - **Web search for Ask (Exa):** optional Exa API key used when **Search the web with Exa** is ticked in
     the Ask panel. It is encrypted with Windows DPAPI and stored in the same local vault as the other keys.
 
-  ![Translation settings: provider, model, API key and base URL](docs/translation-settings.png)
+  ![Settings, Translation tab: provider, model, API key, base URL, Test connection and the optional Exa key for Ask](docs/settings-translation.png)
+
+- **About:** version, data and log folders (click to open), and the command-line options.
+
+  ![Settings, About tab: version, data and log folder links and command-line help](docs/settings-about.png)
 
 ### Other
 - **Single instance:** launching QuickShot again just brings up the running copy.
