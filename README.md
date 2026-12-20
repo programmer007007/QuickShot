@@ -6,7 +6,7 @@ A fast, lightweight screenshot tool for Windows that lives in the system tray. P
 
 ## Download & install
 
-1. Download **`QuickShot-Setup-1.4.0.exe`** from the [Releases](https://github.com/programmer007007/QuickShot/releases) page.
+1. Download **`QuickShot-Setup-1.5.0.exe`** from the [Releases](https://github.com/programmer007007/QuickShot/releases) page.
 2. Run it. No admin rights are needed, and the .NET runtime is bundled.
 3. QuickShot starts in the tray. Press **Ctrl+PrintScreen** to take your first screenshot.
 
@@ -61,5 +61,5 @@ Requires the .NET 8 SDK, and Inno Setup 6 or 7 for the installer.
 
 ```powershell
 dotnet test tests/QuickShot.Tests/QuickShot.Tests.csproj
-.\build.ps1 -Version 1.4.0    # -> artifacts\installer\QuickShot-Setup-1.4.0.exe
+.\build.ps1 -Version 1.5.0    # -> artifacts\installer\QuickShot-Setup-1.5.0.exe
 ```
