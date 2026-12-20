@@ -77,16 +77,22 @@ public sealed partial class OutputService : IOutputService
     /// <inheritdoc />
     public string SaveToDefaultFolder(Image image, CaptureInfo info)
     {
+        var path = SaveToFolder(image, info, _settings.Current.SaveFolder);
+        if (_settings.Current.OpenFolderAfterSave) RevealInExplorer(path);
+        return path;
+    }
+
+    /// <inheritdoc />
+    public string SaveToFolder(Image image, CaptureInfo info, string folder)
+    {
         ArgumentNullException.ThrowIfNull(image);
-        var folder = _settings.Current.SaveFolder;
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         Directory.CreateDirectory(folder);
         var path = MakeUniquePath(folder, BuildFileName(info), FileExtension, File.Exists);
         var bytes = Encode(image);
         WriteNew(path, bytes);
         Log.Info($"Saved {image.Width}x{image.Height} capture to '{path}'.");
         AddHistory(path, image, info);
-
-        if (_settings.Current.OpenFolderAfterSave) RevealInExplorer(path);
         return path;
     }
 

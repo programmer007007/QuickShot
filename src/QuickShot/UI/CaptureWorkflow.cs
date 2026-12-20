@@ -203,9 +203,11 @@ public sealed class CaptureWorkflow : ICaptureWorkflow
 
                 case AfterCaptureBehavior.AutoSaveAndCopy:
                 {
-                    var path = _services.Output.SaveToDefaultFolder(image, info);
+                    var group = _services.GroupSave;
+                    bool toGroup = group.IsActive;
+                    var path = toGroup ? group.Save(image, info) : _services.Output.SaveToDefaultFolder(image, info);
                     if (!copied) _services.Output.CopyImageToClipboard(image);
-                    Notify("Saved " + Path.GetFileName(path), "Copied to the clipboard. Click to show it in its folder.",
+                    if (!toGroup) Notify("Saved " + Path.GetFileName(path), "Copied to the clipboard. Click to show it in its folder.",
                         NotificationKind.Success, () => TryRun("Show in folder", () => Ui.ShowInFolder(path)));
                     break;
                 }

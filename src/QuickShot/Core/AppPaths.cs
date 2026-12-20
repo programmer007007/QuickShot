@@ -4,6 +4,22 @@ public static class AppPaths
 {
     public const string AppName = "QuickShot";
 
+    /// <summary>Product version without the "+commit" suffix, e.g. "1.5.0".</summary>
+    public static string Version { get; } = ReadVersion();
+
+    /// <summary>"QuickShot 1.5.0", for window titles and the tray tooltip.</summary>
+    public static string AppNameWithVersion => $"{AppName} {Version}";
+
+    private static string ReadVersion()
+    {
+        var asm = System.Reflection.Assembly.GetExecutingAssembly();
+        var v = System.Reflection.CustomAttributeExtensions
+                    .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(asm)?.InformationalVersion
+                ?? asm.GetName().Version?.ToString() ?? "1.0";
+        int plus = v.IndexOf('+');
+        return plus > 0 ? v[..plus] : v;
+    }
+
     public static string DataDir { get; } = Ensure(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppName));
 

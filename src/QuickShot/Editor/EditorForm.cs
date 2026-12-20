@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Text;
 using QuickShot.Core;
+using QuickShot.Services;
 using QuickShot.UI;
 
 namespace QuickShot.Editor;
@@ -42,7 +43,7 @@ public sealed class EditorForm : Form
 
     // Action bar
     private readonly FlowLayoutPanel _actionBar;
-    private readonly EditorButton _btnSave, _btnSaveAs, _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate, _btnExplain, _btnAsk, _btnDiscard;
+    private readonly EditorButton _btnSave, _btnSaveAs, _btnGroup, _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate, _btnExplain, _btnAsk, _btnDiscard;
     private readonly SegmentedToggle _fmtToggle;
     private readonly ComboBox _cmbQuality;
     private readonly CheckBox _chkKeepOpen;
@@ -111,7 +112,7 @@ public sealed class EditorForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 9F);
         Icon = AppIcon.Get();
-        Text = "QuickShot";
+        Text = AppPaths.AppNameWithVersion;
         BackColor = EditorTheme.Bar;
         KeyPreview = true;
         StartPosition = FormStartPosition.Manual;
@@ -153,6 +154,7 @@ public sealed class EditorForm : Form
         _tips.SetToolTip(_cmbQuality, "JPEG quality");
 
         _btnSaveAs = NewButton("Save As…", "", "Choose file name and format (Ctrl+Shift+S)", (_, _) => RunAction("Save As", DoSaveAs));
+        _btnGroup = NewButton("Group save", "\uE8F4", "", (_, _) => RunAction("Group save", DoGroupToggle));
         _btnCopy = NewButton("Copy", "", "Copy the image and close (Ctrl+C)", (_, _) => RunAction("Copy", DoCopy));
         _btnLink = NewButton("Get temp link", "", "Upload to a temporary host and copy the link (Ctrl+U)", (_, _) => DoUpload());
         _btnTemp = NewButton("Temp file", "", "Save to a temp file and copy its path + the file (Ctrl+T)", (_, _) => RunAction("Copy temp file", DoTempFile));
@@ -181,7 +183,7 @@ public sealed class EditorForm : Form
 
         _actionBar.Controls.AddRange(new Control[]
         {
-            _btnSave, _fmtToggle, _cmbQuality, _btnSaveAs, Separator(), _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate, _btnExplain, _btnAsk,
+            _btnSave, _fmtToggle, _cmbQuality, _btnSaveAs, _btnGroup, Separator(), _btnCopy, _btnLink, _btnTemp, _btnPin, _btnOcr, _btnTranslate, _btnExplain, _btnAsk,
             Separator(), _chkKeepOpen, _btnDiscard,
         });
 
@@ -555,6 +557,9 @@ public sealed class EditorForm : Form
         ResumeLayout(false);
         PerformLayout();
 
+        _services.GroupSave.Changed += OnGroupSaveChanged;
+        UpdateGroupUi();
+
         SelectTool(ToolKind.Arrow);
         UpdateSwatches();
         UpdateFormatUi();
@@ -728,6 +733,7 @@ public sealed class EditorForm : Form
         {
             case Keys.Control | Keys.S: RunAction("Save", DoSave); return true;
             case Keys.Control | Keys.Shift | Keys.S: RunAction("Save As", DoSaveAs); return true;
+            case Keys.Control | Keys.G: RunAction("Group save", DoGroupToggle); return true;
             case Keys.Control | Keys.U: DoUpload(); return true;
             case Keys.Control | Keys.T: RunAction("Copy temp file", DoTempFile); return true;
             case Keys.Control | Keys.P: RunAction("Pin", DoPin); return true;
@@ -935,7 +941,7 @@ public sealed class EditorForm : Form
         _stDims.Text = $"{size.Width} × {size.Height}";
         _stZoom.Text = $"{_canvas.Zoom * 100:0}%";
         string title = string.IsNullOrWhiteSpace(_info.WindowTitle) ? "" : $" — {_info.WindowTitle}";
-        Text = $"QuickShot · {size.Width} × {size.Height}{title}";
+        Text = $"{AppPaths.AppNameWithVersion} · {size.Width} × {size.Height}{title}";
     }
 
     private void UpdateCommandStates()
@@ -1001,12 +1007,90 @@ public sealed class EditorForm : Form
     private void DoSave()
     {
         using var img = RenderFlattened();
-        var path = _services.Output.SaveToDefaultFolder(img, _info);
+        var group = _services.GroupSave;
+        bool toGroup = group.IsActive;
+        var path = toGroup ? group.Save(img, _info) : _services.Output.SaveToDefaultFolder(img, _info);
         _dirty = false;
         SetLast("Saved: " + path, path, false);
-        _services.Notifications.Show("Screenshot saved", path, NotificationKind.Success, () => ShowInExplorer(path));
+        // A group save is silent: the Save button already names the folder, so no toast per shot.
+        if (!toGroup)
+            _services.Notifications.Show("Screenshot saved", path, NotificationKind.Success, () => ShowInExplorer(path));
         if (!s_keepOpen) CloseEditor();
     }
+
+    /// <summary>
+    /// No group: pick a folder, start a group there and save this screenshot into it (then close).
+    /// Group active: stop it, so Save goes back to the default folder.
+    /// </summary>
+    private void DoGroupToggle()
+    {
+        var group = _services.GroupSave;
+        if (group.IsActive)
+        {
+            int count = group.SavedCount;
+            var name = GroupSaveService.DisplayName(group.Folder!);
+            group.Stop();
+            SetLast($"Group save stopped ({count} saved to {name}). Save uses the default folder again.", null, false);
+            _canvas.Focus();
+            return;
+        }
+
+        var folder = PickGroupFolder();
+        if (folder is null) { _canvas.Focus(); return; }
+        group.Start(folder);
+        DoSave();
+    }
+
+    private string? PickGroupFolder()
+    {
+        var s = _services.Settings.Current;
+        using var dlg = new FolderBrowserDialog
+        {
+            Description = "Choose the folder for this group of screenshots",
+            UseDescriptionForTitle = true,
+            ShowNewFolderButton = true,
+        };
+        try
+        {
+            var start = Directory.Exists(s.LastGroupFolder) ? s.LastGroupFolder
+                : Directory.Exists(s.SaveFolder) ? s.SaveFolder : null;
+            if (start is not null) dlg.InitialDirectory = start;
+        }
+        catch (Exception ex) { Log.Warn("Setting the group folder start directory failed", ex); }
+        return dlg.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath) ? dlg.SelectedPath : null;
+    }
+
+    private void OnGroupSaveChanged(object? sender, EventArgs e)
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired) { BeginInvoke(UpdateGroupUi); return; }
+        UpdateGroupUi();
+    }
+
+    /// <summary>While a group is active, Save names the group folder and Group save becomes Stop group.</summary>
+    private void UpdateGroupUi()
+    {
+        var group = _services.GroupSave;
+        if (group.IsActive)
+        {
+            var folder = group.Folder!;
+            _btnSave.Text = "Save to " + Ellipsize(GroupSaveService.DisplayName(folder), 22);
+            _tips.SetToolTip(_btnSave, $"Save into the group folder and close (Enter / Ctrl+S)\n{folder}");
+            _btnGroup.Text = group.SavedCount > 0 ? $"Stop group ({group.SavedCount})" : "Stop group";
+            _btnGroup.Glyph = "\uE71A";
+            _tips.SetToolTip(_btnGroup, $"Stop group save (Ctrl+G). Save goes back to the default folder.\nGroup folder: {folder}");
+        }
+        else
+        {
+            _btnSave.Text = "Save";
+            _tips.SetToolTip(_btnSave, "Save to the default folder and close (Enter / Ctrl+S)");
+            _btnGroup.Text = "Group save";
+            _btnGroup.Glyph = "\uE8F4";
+            _tips.SetToolTip(_btnGroup, "Pick a folder and save this and every next screenshot there until you stop (Ctrl+G)");
+        }
+    }
+
+    private static string Ellipsize(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "\u2026";
 
     private void DoSaveAs()
     {
@@ -1879,6 +1963,7 @@ public sealed class EditorForm : Form
     {
         if (disposing)
         {
+            _services.GroupSave.Changed -= OnGroupSaveChanged;
             _tips.Dispose();
             _doc.Dispose();
         }

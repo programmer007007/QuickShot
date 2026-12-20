@@ -21,6 +21,7 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly Dictionary<CaptureMode, ToolStripMenuItem> _captureItems = new();
     private ToolStripMenuItem _openMainItem = null!;
     private ToolStripMenuItem _pinItem = null!;
+    private ToolStripMenuItem _stopGroupItem = null!;
     private ToolStripMenuItem _autoStartItem = null!;
 
     private MainForm? _mainForm;
@@ -58,6 +59,7 @@ public sealed class TrayApplicationContext : ApplicationContext
 
         services.Settings.Changed += OnSettingsChanged;
         services.ActivationRequested += OnActivationRequested;
+        services.GroupSave.Changed += (_, _) => Ui.Guard("Group save tooltip", UpdateTooltip);
 
         Ui.Guard("Register hotkeys", () => RegisterHotkeys(notifyFailures: true));
         Ui.Guard("Sync autostart", SyncAutoStart);
@@ -113,6 +115,8 @@ public sealed class TrayApplicationContext : ApplicationContext
             delayed.DropDownItems.Add(Item($"{seconds} seconds", () => RunCapture(CaptureMode.Region, fromMenu: true, delay: seconds)));
 
         _pinItem = Item("Pin image from clipboard", PinFromClipboard);
+        _stopGroupItem = Item("Stop group save", () => _services.GroupSave.Stop());
+        _stopGroupItem.Visible = false;
         _openMainItem = Item("Open QuickShot", ShowMainForm);
         _autoStartItem = Item("Start with Windows", ToggleAutoStart);
 
@@ -124,6 +128,7 @@ public sealed class TrayApplicationContext : ApplicationContext
             CaptureItem("Capture active monitor", CaptureMode.ActiveMonitor),
             CaptureItem("Repeat last region", CaptureMode.LastRegion),
             delayed,
+            _stopGroupItem,
             new ToolStripSeparator(),
             Item("Open image in editor…", OpenImageFile),
             _pinItem,
@@ -149,6 +154,14 @@ public sealed class TrayApplicationContext : ApplicationContext
         try { hasImage = Clipboard.ContainsImage(); }
         catch (Exception ex) { Log.Warn("Reading the clipboard failed.", ex); }
         _pinItem.Visible = hasImage;
+
+        var group = _services.GroupSave;
+        _stopGroupItem.Visible = group.IsActive;
+        if (group.IsActive)
+        {
+            _stopGroupItem.Text = $"Stop group save \u201C{Services.GroupSaveService.DisplayName(group.Folder!)}\u201D ({group.SavedCount})";
+            _stopGroupItem.ToolTipText = group.Folder;
+        }
 
         _autoStartItem.Checked = s.AutoStart;
     }
@@ -365,7 +378,10 @@ public sealed class TrayApplicationContext : ApplicationContext
     private void UpdateTooltip()
     {
         var hotkey = HotkeyAction.For(CaptureMode.Region).DisplayText(_services.Settings.Current);
-        var text = string.IsNullOrEmpty(hotkey) ? "QuickShot — click to capture" : $"QuickShot — {hotkey} to capture";
+        var name = AppPaths.AppNameWithVersion;
+        var text = string.IsNullOrEmpty(hotkey) ? $"{name} — click to capture" : $"{name} — {hotkey} to capture";
+        var group = _services.GroupSave;
+        if (group.IsActive) text += $"\nGroup save: {Services.GroupSaveService.DisplayName(group.Folder!)} ({group.SavedCount})";
         _notifyIcon.Text = text.Length > 127 ? text[..127] : text;
     }
 

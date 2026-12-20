@@ -102,7 +102,7 @@ public sealed class SettingsForm : Form
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font(Theme.FontName, 9F);
-        Text = "QuickShot Settings";
+        Text = $"{AppPaths.AppNameWithVersion} Settings";
         Icon = AppIcon.Get();
         ClientSize = new Size(540, 520);
         MinimumSize = new Size(500, 460);
@@ -359,10 +359,7 @@ public sealed class SettingsForm : Form
     private TabPage BuildAbout()
     {
         var t = NewPage("About", out var page);
-        var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-                      ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0";
-        int plus = version.IndexOf('+');
-        if (plus > 0) version = version[..plus];
+        var version = AppPaths.Version;
 
         var icon = new PictureBox
         {

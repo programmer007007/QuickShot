@@ -59,7 +59,7 @@ public sealed class MainForm : Form
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font(Theme.FontName, 9F);
-        Text = "QuickShot";
+        Text = AppPaths.AppNameWithVersion;
         Icon = AppIcon.Get();
         ClientSize = new Size(560, 520);
         MinimumSize = new Size(500, 440);

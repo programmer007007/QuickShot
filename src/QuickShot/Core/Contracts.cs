@@ -53,6 +53,8 @@ public interface IOutputService
     byte[] Encode(Image image);
     /// <summary>Saves to settings.SaveFolder with the pattern name. Returns the full path.</summary>
     string SaveToDefaultFolder(Image image, CaptureInfo info);
+    /// <summary>Saves to <paramref name="folder"/> (created if missing) with the pattern name. Returns the full path.</summary>
+    string SaveToFolder(Image image, CaptureInfo info, string folder);
     /// <summary>Shows a SaveFileDialog. Returns the path, or null if cancelled.</summary>
     string? SaveAs(Image image, CaptureInfo info, IWin32Window? owner);
     /// <summary>Folder a Save As dialog should start in (last Save As folder, else the save folder), or null.</summary>
@@ -62,6 +64,25 @@ public interface IOutputService
     /// <summary>Saves to %TEMP%\QuickShot. Returns the full path.</summary>
     string SaveToTemp(Image image, CaptureInfo info);
     void CopyImageToClipboard(Image image);
+}
+
+/// <summary>
+/// Group save: while a group is active every Save goes to the group's folder, until the user stops it.
+/// Lives for the app session only. Use from the UI thread; <see cref="Changed"/> is raised there.
+/// </summary>
+public interface IGroupSaveService
+{
+    bool IsActive { get; }
+    /// <summary>The group's folder, or null when no group is active.</summary>
+    string? Folder { get; }
+    /// <summary>Screenshots saved in the current group.</summary>
+    int SavedCount { get; }
+    /// <summary>Starts (or switches to) a group that saves into <paramref name="folder"/>.</summary>
+    void Start(string folder);
+    void Stop();
+    /// <summary>Saves into the group's folder. Throws InvalidOperationException when no group is active.</summary>
+    string Save(Image image, CaptureInfo info);
+    event EventHandler? Changed;
 }
 
 public interface IUploadService

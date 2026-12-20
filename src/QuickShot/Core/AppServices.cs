@@ -14,6 +14,7 @@ public sealed class AppServices : IDisposable
     public IHistoryService History { get; }
     public INotificationService Notifications { get; }
     public IOutputService Output { get; }
+    public IGroupSaveService GroupSave { get; }
     public IUploadService Upload { get; }
     public ICaptureService Capture { get; }
     public IRegionSelector RegionSelector { get; }
@@ -40,6 +41,7 @@ public sealed class AppServices : IDisposable
         History = new HistoryService(AppPaths.HistoryFile, Settings);
         Notifications = new NotificationService(Settings);
         Output = new OutputService(Settings, History);
+        GroupSave = new GroupSaveService(Output, Settings);
         Upload = new UploadService(Settings, Output, History);
         Capture = new ScreenCapturer(Settings);
         RegionSelector = new RegionSelector(Settings);

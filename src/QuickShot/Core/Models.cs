@@ -142,6 +142,8 @@ public sealed class AppSettings
     /// <summary>Tokens: {yyyy} {MM} {dd} {HH} {mm} {ss} {fff} {mode} {window} {process} {w} {h} {counter}</summary>
     /// <summary>Folder last used in a Save As dialog; empty until the first Save As.</summary>
     public string LastSaveAsFolder { get; set; } = string.Empty;
+    /// <summary>Folder last chosen for a group save; the folder picker starts there.</summary>
+    public string LastGroupFolder { get; set; } = string.Empty;
     public string FileNamePattern { get; set; } = "QuickShot_{yyyy}-{MM}-{dd}_{HH}-{mm}-{ss}";
     public ImageFormatKind ImageFormat { get; set; } = ImageFormatKind.Png;
     public int JpegQuality { get; set; } = 90;
