@@ -17,6 +17,7 @@ A fast, lightweight screenshot tool for Windows that lives in the system tray. P
 - **Capture modes:** region, window, full screen, active monitor and repeat last region, each with a global hotkey. Optional delay (3/5/10 s) and mouse cursor. Multi-monitor and high-DPI aware.
 - **Precise selection:** frozen screen, size label, 8× magnifier with colour picker, and one-click window snapping.
 - **Editor:** save as PNG/JPG, copy, pin on top, extract text (OCR), and annotate with arrows, boxes, text, numbered steps, highlighter, blur, pixelate and crop. Unlimited undo.
+- **Group save:** click **Group save** in the editor (or `Ctrl+G`) and pick a folder. That screenshot and every one after it go to that folder with a single **Save**: the editor closes after each one and no notification pops up. Click **Stop group**, in the editor or the tray menu, to go back to the default folder.
 - **Temporary share links:** one click uploads to an anonymous temp host (tmpfiles.org or Litterbox) and copies the link.
 - **AI on screenshots** (bring your own API key: OpenRouter, OpenAI, Claude, Gemini, Ollama and more):
   - **Translate** any text in the image to English.
@@ -42,7 +43,7 @@ A fast, lightweight screenshot tool for Windows that lives in the system tray. P
 | Repeat last region | `Ctrl+Alt+PrintScreen` |
 | Open QuickShot | `Ctrl+Alt+Shift+S` |
 
-In the editor: `Enter` save · `Ctrl+C` copy · `Ctrl+U` temp link · `Ctrl+P` pin · `Ctrl+O` OCR · `Ctrl+Shift+O` translate · `Ctrl+Shift+E` explain · `Ctrl+Shift+A` ask · `Esc` discard.
+In the editor: `Enter` save · `Ctrl+G` group save · `Ctrl+C` copy · `Ctrl+U` temp link · `Ctrl+P` pin · `Ctrl+O` OCR · `Ctrl+Shift+O` translate · `Ctrl+Shift+E` explain · `Ctrl+Shift+A` ask · `Esc` discard.
 
 All hotkeys can be changed in **Settings**.
 
