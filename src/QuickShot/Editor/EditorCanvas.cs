@@ -6,7 +6,7 @@ namespace QuickShot.Editor;
 
 /// <summary>
 /// Scrollable, zoomable view of an <see cref="EditorDocument"/> that routes mouse input to the active tool.
-/// The mouse wheel zooms around the cursor (Shift+wheel scrolls sideways); middle-drag or Space+drag pans; Alt+drag raises <see cref="DragOutRequested"/>.
+/// Ctrl+wheel zooms around the cursor, the wheel alone scrolls (Shift+wheel sideways); middle-drag or Space+drag pans; Alt+drag raises <see cref="DragOutRequested"/>.
 /// </summary>
 public sealed class EditorCanvas : ScrollableControl
 {
@@ -39,7 +39,21 @@ public sealed class EditorCanvas : ScrollableControl
         UpdateScrollSize();
     }
 
-    public EditorDocument Document { get; }
+    public EditorDocument Document { get; private set; }
+
+    /// <summary>Shows another screenshot. Commit or cancel the active tool first.</summary>
+    public void SetDocument(EditorDocument document)
+    {
+        if (ReferenceEquals(document, Document)) return;
+        Selected = null;
+        _live = null;
+        Document.Changed -= OnDocumentChanged;
+        Document = document;
+        Document.Changed += OnDocumentChanged;
+        _compositeDirty = true;
+        UpdateScrollSize();
+        Invalidate();
+    }
 
     /// <summary>Colour for new annotations.</summary>
     public Color CurrentColor { get; set; } = Color.Red;
@@ -365,18 +379,22 @@ public sealed class EditorCanvas : ScrollableControl
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
-        // Shift+wheel scrolls horizontally; any other wheel (plain or Ctrl) zooms around the cursor.
-        if (ModifierKeys.HasFlag(Keys.Shift) && !ModifierKeys.HasFlag(Keys.Control))
+        HandleWheel(e.Delta, e.Location, ModifierKeys);
+        if (e is HandledMouseEventArgs h) h.Handled = true;
+    }
+
+    /// <summary>Ctrl+wheel zooms around the cursor, Shift+wheel scrolls sideways, the wheel alone scrolls up and down.</summary>
+    internal void HandleWheel(int delta, Point location, Keys modifiers)
+    {
+        if (modifiers.HasFlag(Keys.Control))
         {
-            if (IsEditingText) _tool.Commit();
-            var p = AutoScrollPosition;
-            AutoScrollPosition = new Point(-p.X - e.Delta, -p.Y);
-            Invalidate();
-            if (e is HandledMouseEventArgs hs) hs.Handled = true;
+            ZoomBy(delta > 0 ? 1.25f : 0.8f, location);
             return;
         }
-        ZoomBy(e.Delta > 0 ? 1.25f : 0.8f, e.Location);
-        if (e is HandledMouseEventArgs h) h.Handled = true;
+        if (IsEditingText) _tool.Commit();
+        var p = AutoScrollPosition; // reads negative, is set positive
+        AutoScrollPosition = modifiers.HasFlag(Keys.Shift) ? new Point(-p.X - delta, -p.Y) : new Point(-p.X, -p.Y - delta);
+        Invalidate();
     }
 
     protected override void OnScroll(ScrollEventArgs se)

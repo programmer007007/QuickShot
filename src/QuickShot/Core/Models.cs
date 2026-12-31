@@ -65,6 +65,16 @@ public enum AfterCaptureBehavior
     UploadAndCopyLink,
 }
 
+/// <summary>What is put on the clipboard by itself right after a capture.</summary>
+public enum CaptureClipboard
+{
+    Off,
+    /// <summary>The image, as with the editor's Copy button.</summary>
+    Image,
+    /// <summary>A temp file and its path, as with the editor's Temp file button.</summary>
+    TempFile,
+}
+
 public enum NotificationKind { Info, Success, Warning, Error }
 
 /// <summary>Metadata about one capture. Bounds are in physical virtual-screen pixels.</summary>
@@ -151,7 +161,13 @@ public sealed class AppSettings
 
     // Behaviour
     public AfterCaptureBehavior AfterCapture { get; set; } = AfterCaptureBehavior.OpenEditor;
-    public bool CopyToClipboardAfterCapture { get; set; } = false;
+    public CaptureClipboard ClipboardAfterCapture { get; set; } = CaptureClipboard.Image;
+    /// <summary>Keep every screenshot in the temp folder for some days.</summary>
+    public bool KeepRecentCaptures { get; set; } = true;
+    /// <summary>Show the kept screenshots as small previews in the editor (needs <see cref="KeepRecentCaptures"/>).</summary>
+    public bool ShowRecentStrip { get; set; } = true;
+    /// <summary>A new screenshot goes to the open editor instead of opening another window.</summary>
+    public bool SingleEditorWindow { get; set; } = true;
     public bool IncludeCursor { get; set; } = false;
     public int CaptureDelaySeconds { get; set; } = 0;
     public bool PlaySound { get; set; } = true;

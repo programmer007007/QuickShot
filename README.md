@@ -6,7 +6,7 @@ A fast, lightweight screenshot tool for Windows that lives in the system tray. P
 
 ## Download & install
 
-1. Download **`QuickShot-Setup-1.5.0.exe`** from the [Releases](https://github.com/programmer007007/QuickShot/releases) page.
+1. Download **`QuickShot-Setup-1.7.1.exe`** from the [Releases](https://github.com/programmer007007/QuickShot/releases) page.
 2. Run it. No admin rights are needed, and the .NET runtime is bundled.
 3. QuickShot starts in the tray. Press **Ctrl+PrintScreen** to take your first screenshot.
 
@@ -17,6 +17,9 @@ A fast, lightweight screenshot tool for Windows that lives in the system tray. P
 - **Capture modes:** region, window, full screen, active monitor and repeat last region, each with a global hotkey. Optional delay (3/5/10 s) and mouse cursor. Multi-monitor and high-DPI aware.
 - **Precise selection:** frozen screen, size label, 8× magnifier with colour picker, and one-click window snapping.
 - **Editor:** save as PNG/JPG, copy, pin on top, extract text (OCR), and annotate with arrows, boxes, text, numbered steps, highlighter, blur, pixelate and crop. Unlimited undo.
+- **Auto-copy:** every new screenshot goes straight to the clipboard, as the image or as a temp file with its path. Choose which, or nothing, in Settings.
+- **Recent screenshots:** the editor shows the last 50 screenshots as small previews at the right, newest on top. Click one (or press `Page Up` / `Page Down`) to switch; annotations on the others are kept while the window is open, and an orange dot marks unsaved ones. New screenshots arrive in the window that is already open. The files are kept for 7 days in `%TEMP%\QuickShot\Captures`. Each part can be switched off in Settings.
+- **Clean up or save them together:** the × on a preview deletes that screenshot, **Clear all** deletes every kept one (both ask first), and **Save all** saves everything shown, with annotations, into one folder.
 - **Group save:** click **Group save** in the editor (or `Ctrl+G`) and pick a folder. That screenshot and every one after it go to that folder with a single **Save**: the editor closes after each one and no notification pops up. Click **Stop group**, in the editor or the tray menu, to go back to the default folder.
 - **Temporary share links:** one click uploads to an anonymous temp host (tmpfiles.org or Litterbox) and copies the link.
 - **AI on screenshots** (bring your own API key: OpenRouter, OpenAI, Claude, Gemini, Ollama and more):
@@ -43,7 +46,7 @@ A fast, lightweight screenshot tool for Windows that lives in the system tray. P
 | Repeat last region | `Ctrl+Alt+PrintScreen` |
 | Open QuickShot | `Ctrl+Alt+Shift+S` |
 
-In the editor: `Enter` save · `Ctrl+G` group save · `Ctrl+C` copy · `Ctrl+U` temp link · `Ctrl+P` pin · `Ctrl+O` OCR · `Ctrl+Shift+O` translate · `Ctrl+Shift+E` explain · `Ctrl+Shift+A` ask · `Esc` discard.
+In the editor: `Enter` save · `Ctrl+G` group save · `Ctrl+C` copy · `Ctrl+U` temp link · `Ctrl+P` pin · `Ctrl+O` OCR · `Ctrl+Shift+O` translate · `Ctrl+Shift+E` explain · `Ctrl+Shift+A` ask · `Ctrl`+wheel zoom · wheel scroll · `Esc` discard.
 
 All hotkeys can be changed in **Settings**.
 
@@ -61,5 +64,5 @@ Requires the .NET 8 SDK, and Inno Setup 6 or 7 for the installer.
 
 ```powershell
 dotnet test tests/QuickShot.Tests/QuickShot.Tests.csproj
-.\build.ps1 -Version 1.5.0    # -> artifacts\installer\QuickShot-Setup-1.5.0.exe
+.\build.ps1 -Version 1.7.1    # -> artifacts\installer\QuickShot-Setup-1.7.1.exe
 ```

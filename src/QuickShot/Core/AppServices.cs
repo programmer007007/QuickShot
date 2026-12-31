@@ -15,6 +15,7 @@ public sealed class AppServices : IDisposable
     public INotificationService Notifications { get; }
     public IOutputService Output { get; }
     public IGroupSaveService GroupSave { get; }
+    public IRecentCapturesService Recent { get; }
     public IUploadService Upload { get; }
     public ICaptureService Capture { get; }
     public IRegionSelector RegionSelector { get; }
@@ -33,21 +34,25 @@ public sealed class AppServices : IDisposable
     /// <summary>Raised (on a background thread) when a second instance asks this one to show its window.</summary>
     public event EventHandler? ActivationRequested;
 
-    public AppServices()
+    public AppServices() : this(AppPaths.DataDir, AppPaths.CapturesDir) { }
+
+    /// <summary>Uses other folders for settings and kept screenshots (tests).</summary>
+    internal AppServices(string dataDir, string capturesDir)
     {
-        Settings = new JsonSettingsService(AppPaths.SettingsFile);
+        Settings = new JsonSettingsService(Path.Combine(dataDir, Path.GetFileName(AppPaths.SettingsFile)));
         Hotkeys = new GlobalHotkeyService();
         AutoStart = new RegistryAutoStartService(AppPaths.AppName, AppPaths.ExecutablePath);
-        History = new HistoryService(AppPaths.HistoryFile, Settings);
+        History = new HistoryService(Path.Combine(dataDir, Path.GetFileName(AppPaths.HistoryFile)), Settings);
         Notifications = new NotificationService(Settings);
         Output = new OutputService(Settings, History);
         GroupSave = new GroupSaveService(Output, Settings);
+        Recent = new RecentCapturesService(capturesDir);
         Upload = new UploadService(Settings, Output, History);
         Capture = new ScreenCapturer(Settings);
         RegionSelector = new RegionSelector(Settings);
         Pins = new PinService(Output);
         Ocr = new OcrService();
-        Translation = new TranslationService(Settings, new TranslationSecretStore(AppPaths.TranslationSecretsFile));
+        Translation = new TranslationService(Settings, new TranslationSecretStore(Path.Combine(dataDir, Path.GetFileName(AppPaths.TranslationSecretsFile))));
         Editor = new EditorLauncher(this);
         Workflow = new CaptureWorkflow(this);
     }

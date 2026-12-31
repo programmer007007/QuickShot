@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using QuickShot.Core;
+using QuickShot.Services;
 
 namespace QuickShot.UI;
 
@@ -187,18 +188,22 @@ public sealed class CaptureWorkflow : ICaptureWorkflow
             TryRun("Capture sound", () => _services.Notifications.PlayCaptureSound());
 
             var s = Settings;
-            bool copied = false;
-            if (s.CopyToClipboardAfterCapture)
+            // Neither step may cost the user the screenshot: on failure they are told and it goes on.
+            string? copied = null;
+            try { copied = CopyAfterCapture(s.ClipboardAfterCapture, image, info); }
+            catch (Exception ex)
             {
-                _services.Output.CopyImageToClipboard(image);
-                copied = true;
+                Log.Error("Copying after the capture failed.", ex);
+                Notify("Could not copy the screenshot", ex.Message, NotificationKind.Error);
             }
+            RecentCapture? kept = null;
+            if (s.KeepRecentCaptures) TryRun("Keep screenshot", () => kept = _services.Recent.Add(image, info));
 
             switch (s.AfterCapture)
             {
                 case AfterCaptureBehavior.OpenEditor:
                     ownsImage = false; // the editor takes ownership
-                    _services.Editor.Open(image, info);
+                    _services.Editor.OpenCapture(image, info, kept, copied);
                     break;
 
                 case AfterCaptureBehavior.AutoSaveAndCopy:
@@ -206,14 +211,14 @@ public sealed class CaptureWorkflow : ICaptureWorkflow
                     var group = _services.GroupSave;
                     bool toGroup = group.IsActive;
                     var path = toGroup ? group.Save(image, info) : _services.Output.SaveToDefaultFolder(image, info);
-                    if (!copied) _services.Output.CopyImageToClipboard(image);
+                    if (copied is null) _services.Output.CopyImageToClipboard(image);
                     if (!toGroup) Notify("Saved " + Path.GetFileName(path), "Copied to the clipboard. Click to show it in its folder.",
                         NotificationKind.Success, () => TryRun("Show in folder", () => Ui.ShowInFolder(path)));
                     break;
                 }
 
                 case AfterCaptureBehavior.CopyToClipboard:
-                    if (!copied) _services.Output.CopyImageToClipboard(image);
+                    if (copied is null) _services.Output.CopyImageToClipboard(image);
                     Notify("Copied to clipboard", $"{image.Width} × {image.Height} screenshot is ready to paste.",
                         NotificationKind.Success);
                     break;
@@ -231,6 +236,21 @@ public sealed class CaptureWorkflow : ICaptureWorkflow
         finally
         {
             if (ownsImage) image.Dispose();
+        }
+    }
+
+    /// <summary>Does what the user chose for the clipboard. Returns a status text, or null when nothing was copied.</summary>
+    private string? CopyAfterCapture(CaptureClipboard choice, Bitmap image, CaptureInfo info)
+    {
+        switch (choice)
+        {
+            case CaptureClipboard.Image:
+                _services.Output.CopyImageToClipboard(image);
+                return "Image copied to the clipboard";
+            case CaptureClipboard.TempFile:
+                return "Temp file copied: " + _services.Output.CopyTempFileToClipboard(image, info);
+            default:
+                return null;
         }
     }
 

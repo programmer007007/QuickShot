@@ -1,4 +1,5 @@
 using System.Drawing;
+using QuickShot.Services;
 
 namespace QuickShot.Core;
 
@@ -64,6 +65,26 @@ public interface IOutputService
     /// <summary>Saves to %TEMP%\QuickShot. Returns the full path.</summary>
     string SaveToTemp(Image image, CaptureInfo info);
     void CopyImageToClipboard(Image image);
+    /// <summary>Saves to the temp folder and puts both the path and the file on the clipboard. Returns the path. UI thread only.</summary>
+    string CopyTempFileToClipboard(Image image, CaptureInfo info);
+}
+
+/// <summary>The screenshots kept in the temp folder. UI thread only.</summary>
+public interface IRecentCapturesService
+{
+    /// <summary>Newest first.</summary>
+    IReadOnlyList<RecentCapture> Items { get; }
+    /// <summary>Keeps a copy of <paramref name="image"/>; the file is written in the background.</summary>
+    RecentCapture Add(Bitmap image, CaptureInfo info);
+    /// <summary>Takes an entry off the list (the file is not touched).</summary>
+    void Remove(RecentCapture item);
+    /// <summary>Deletes the kept file and its entry. Throws when the file can't be deleted; the entry then stays.</summary>
+    void Delete(RecentCapture item);
+    /// <summary>Deletes every kept screenshot, also those too old for the list. Returns how many files could not be deleted.</summary>
+    int DeleteAll();
+    /// <summary>Number of kept screenshots, also those too old for the list.</summary>
+    int CountAll();
+    event EventHandler? Changed;
 }
 
 /// <summary>
@@ -117,6 +138,13 @@ public interface IEditorLauncher
 {
     /// <summary>Opens the post-capture editor (non-modal). The editor takes ownership of <paramref name="image"/>.</summary>
     void Open(Bitmap image, CaptureInfo info);
+
+    /// <summary>
+    /// Shows a new screenshot, in the open editor when settings.SingleEditorWindow is on. Takes ownership of
+    /// <paramref name="image"/>. <paramref name="kept"/> is its entry in the recent list, if it is kept;
+    /// <paramref name="status"/> is shown in the status bar.
+    /// </summary>
+    void OpenCapture(Bitmap image, CaptureInfo info, RecentCapture? kept, string? status);
 }
 
 public interface IPinService

@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -176,6 +177,17 @@ public sealed partial class OutputService : IOutputService
         WriteNew(path, Encode(image));
         Log.Info($"Saved temp copy to '{path}'.");
         AddHistory(path, image, info);
+        return path;
+    }
+
+    /// <inheritdoc />
+    public string CopyTempFileToClipboard(Image image, CaptureInfo info)
+    {
+        var path = SaveToTemp(image, info);
+        var data = new DataObject();
+        data.SetText(path, TextDataFormat.UnicodeText);
+        data.SetFileDropList(new StringCollection { path });
+        Clipboard.SetDataObject(data, true, 5, 100);
         return path;
     }
 

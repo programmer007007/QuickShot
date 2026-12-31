@@ -27,6 +27,8 @@ public static class AppPaths
     public static string HistoryFile => Path.Combine(DataDir, "history.json");
     public static string TranslationSecretsFile => Path.Combine(DataDir, "translation-secrets.dat");
     public static string LogDir => Ensure(Path.Combine(DataDir, "logs"));
+    /// <summary>Every screenshot of the last days, when the user keeps them.</summary>
+    public static string CapturesDir => Path.Combine(TempDir, "Captures");
     public static string TempDir => Ensure(Path.Combine(Path.GetTempPath(), AppName));
 
     public static string ExecutablePath => Environment.ProcessPath ?? Application.ExecutablePath;

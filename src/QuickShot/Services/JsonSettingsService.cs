@@ -103,6 +103,7 @@ public sealed class JsonSettingsService : ISettingsService
         if (!Enum.IsDefined(s.ImageFormat)) s.ImageFormat = defaults.ImageFormat;
         if (!Enum.IsDefined(s.UploadProvider)) s.UploadProvider = defaults.UploadProvider;
         if (!Enum.IsDefined(s.AfterCapture)) s.AfterCapture = defaults.AfterCapture;
+        if (!Enum.IsDefined(s.ClipboardAfterCapture)) s.ClipboardAfterCapture = defaults.ClipboardAfterCapture;
         NormalizeTranslation(s, defaults);
 
         // A JSON null would leave these null despite the non-nullable annotation; empty means "disabled".

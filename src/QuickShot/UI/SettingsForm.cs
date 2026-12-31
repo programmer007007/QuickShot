@@ -35,7 +35,10 @@ public sealed class SettingsForm : Form
     private readonly CheckBox _showNotifications = Check("Show notifications");
     private readonly CheckBox _includeCursor = Check("Include the mouse cursor in captures");
     private readonly CheckBox _showMagnifier = Check("Show the magnifier while selecting");
-    private readonly CheckBox _copyAlways = Check("Copy to the clipboard after every capture");
+    private readonly ComboBox _clipboard = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+    private readonly CheckBox _keepRecent = Check("Keep every screenshot in the temp folder for 7 days");
+    private readonly CheckBox _showStrip = Check("Show them as small previews in the editor");
+    private readonly CheckBox _singleEditor = Check("Use one editor window for all screenshots");
     private readonly NumericUpDown _delay = new() { Minimum = 0, Maximum = 60, Width = 60 };
     private readonly ComboBox _afterCapture = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
 
@@ -209,11 +212,18 @@ public sealed class SettingsForm : Form
         AddRow(t, null, _showNotifications);
         AddRow(t, null, _includeCursor);
         AddRow(t, null, _showMagnifier);
-        AddRow(t, null, _copyAlways);
         AddRow(t, null, Spacer());
         AddRow(t, "Default delay", Row(_delay, new Label { Text = "seconds", AutoSize = true, Margin = new Padding(6, 7, 0, 0) }));
         foreach (var choice in MainFormChoices.AfterCapture) _afterCapture.Items.Add(choice.Text);
         AddRow(t, "After capture", _afterCapture);
+        foreach (var choice in MainFormChoices.Clipboard) _clipboard.Items.Add(choice.Text);
+        AddRow(t, "Auto-copy", _clipboard);
+        AddRow(t, null, Spacer());
+        _keepRecent.CheckedChanged += (_, _) => _showStrip.Enabled = _keepRecent.Checked;
+        AddRow(t, null, Row(_keepRecent, KeptFolderLink()));
+        _showStrip.Margin = new Padding(18, 4, 0, 4);
+        AddRow(t, null, _showStrip);
+        AddRow(t, null, _singleEditor);
         return page;
     }
 
@@ -402,6 +412,13 @@ public sealed class SettingsForm : Form
         return page;
     }
 
+    private static LinkLabel KeptFolderLink()
+    {
+        var link = new LinkLabel { Text = "Open folder", AutoSize = true, Margin = new Padding(8, 5, 0, 0), LinkColor = Theme.Accent };
+        link.LinkClicked += (_, _) => Ui.Guard("Open captures folder", () => Ui.OpenFolder(AppPaths.CapturesDir));
+        return link;
+    }
+
     private static LinkLabel FolderLink(string folder)
     {
         var link = new LinkLabel { Text = folder, AutoSize = true, Margin = new Padding(0, 7, 0, 0), LinkColor = Theme.Accent, MaximumSize = new Size(380, 0) };
@@ -450,7 +467,11 @@ public sealed class SettingsForm : Form
             _showNotifications.Checked = s.ShowNotifications;
             _includeCursor.Checked = s.IncludeCursor;
             _showMagnifier.Checked = s.ShowMagnifier;
-            _copyAlways.Checked = s.CopyToClipboardAfterCapture;
+            _clipboard.SelectedIndex = Array.FindIndex(MainFormChoices.Clipboard, c => c.Value == s.ClipboardAfterCapture);
+            _keepRecent.Checked = s.KeepRecentCaptures;
+            _showStrip.Checked = s.ShowRecentStrip;
+            _showStrip.Enabled = s.KeepRecentCaptures;
+            _singleEditor.Checked = s.SingleEditorWindow;
             _delay.Value = Math.Clamp(s.CaptureDelaySeconds, (int)_delay.Minimum, (int)_delay.Maximum);
             _afterCapture.SelectedIndex = Array.FindIndex(MainFormChoices.AfterCapture, c => c.Value == s.AfterCapture);
 
@@ -519,7 +540,10 @@ public sealed class SettingsForm : Form
         s.ShowNotifications = _showNotifications.Checked;
         s.IncludeCursor = _includeCursor.Checked;
         s.ShowMagnifier = _showMagnifier.Checked;
-        s.CopyToClipboardAfterCapture = _copyAlways.Checked;
+        if (_clipboard.SelectedIndex >= 0) s.ClipboardAfterCapture = MainFormChoices.Clipboard[_clipboard.SelectedIndex].Value;
+        s.KeepRecentCaptures = _keepRecent.Checked;
+        s.ShowRecentStrip = _showStrip.Checked;
+        s.SingleEditorWindow = _singleEditor.Checked;
         s.CaptureDelaySeconds = (int)_delay.Value;
         if (_afterCapture.SelectedIndex >= 0) s.AfterCapture = MainFormChoices.AfterCapture[_afterCapture.SelectedIndex].Value;
 
@@ -898,5 +922,12 @@ internal static class MainFormChoices
         (AfterCaptureBehavior.AutoSaveAndCopy, "Save + copy automatically"),
         (AfterCaptureBehavior.CopyToClipboard, "Copy to clipboard only"),
         (AfterCaptureBehavior.UploadAndCopyLink, "Upload & copy temp link"),
+    };
+
+    public static readonly (CaptureClipboard Value, string Text)[] Clipboard =
+    {
+        (CaptureClipboard.Off, "Nothing"),
+        (CaptureClipboard.Image, "The image"),
+        (CaptureClipboard.TempFile, "A temp file and its path"),
     };
 }

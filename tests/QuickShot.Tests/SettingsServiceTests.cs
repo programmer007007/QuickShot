@@ -18,6 +18,25 @@ public class SettingsServiceTests
     }
 
     [Fact]
+    public void CaptureOptions_AreOnForAnOlderSettingsFile_AndStayOffWhenSwitchedOff()
+    {
+        using var dir = new TestDir();
+        var path = dir.File("settings.json");
+        File.WriteAllText(path, "{ \"CopyToClipboardAfterCapture\": false, \"JpegQuality\": 80 }");
+        var svc = new JsonSettingsService(path);
+        Assert.Equal(80, svc.Current.JpegQuality);
+        Assert.Equal(CaptureClipboard.Image, svc.Current.ClipboardAfterCapture);
+        Assert.True(svc.Current.KeepRecentCaptures && svc.Current.ShowRecentStrip && svc.Current.SingleEditorWindow);
+
+        svc.Current.ClipboardAfterCapture = CaptureClipboard.Off;
+        svc.Current.KeepRecentCaptures = svc.Current.ShowRecentStrip = svc.Current.SingleEditorWindow = false;
+        svc.Save();
+        var again = new JsonSettingsService(path).Current;
+        Assert.Equal(CaptureClipboard.Off, again.ClipboardAfterCapture);
+        Assert.False(again.KeepRecentCaptures || again.ShowRecentStrip || again.SingleEditorWindow);
+    }
+
+    [Fact]
     public void SaveAndLoad_RoundTrips_AndRaisesChanged()
     {
         using var dir = new TestDir();

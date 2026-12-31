@@ -11,6 +11,11 @@ internal static class EditorNative
     [DllImport("user32.dll")]
     public static extern IntPtr GetFocus();
 
+    /// <summary>False while a modal dialog is open on the window.</summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowEnabled(IntPtr hWnd);
+
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
 

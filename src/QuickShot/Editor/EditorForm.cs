@@ -10,7 +10,8 @@ namespace QuickShot.Editor;
 
 /// <summary>
 /// The post-capture window: one click / one key to Save, Copy, get a temporary link, copy a temp file,
-/// pin, OCR or translate the screenshot, plus a compact annotation toolbar. Owns (and disposes) the captured bitmap.
+/// pin, OCR or translate the screenshot, plus a compact annotation toolbar. Can hold several screenshots, one of
+/// them open; owns (and disposes) their bitmaps.
 /// </summary>
 public sealed class EditorForm : Form
 {
@@ -36,8 +37,8 @@ public sealed class EditorForm : Form
     private static bool s_keepOpen;
 
     private readonly AppServices _services;
-    private readonly CaptureInfo _info;
-    private readonly EditorDocument _doc;
+    private readonly List<Session> _sessions = new();
+    private Session _session;
     private readonly EditorCanvas _canvas;
     private readonly ToolTip _tips = new() { InitialDelay = 400, ReshowDelay = 100, AutoPopDelay = 8000 };
 
@@ -84,7 +85,6 @@ public sealed class EditorForm : Form
     private readonly StatusStrip _status;
     private readonly ToolStripStatusLabel _stDims, _stZoom, _stFormat, _stHint, _stLast;
 
-    private bool _dirty;
     private bool _closeConfirmed;
     private bool _ocrBusy;
     private bool _suppressStyleCommands;
@@ -97,15 +97,49 @@ public sealed class EditorForm : Form
     private string? _lastTarget;
     private bool _lastIsUrl;
     private int _placedDpi;
+    private readonly bool _isCapture;
+    private readonly RecentStrip _strip;
+    private readonly Panel _side;
+    private readonly EditorButton _btnSaveAll, _btnClearAll;
+    private bool _savingAll;
 
     private enum AiTask { Translate, Explain, Ask }
 
+    /// <summary>One screenshot held by this window, with its annotations and undo history.</summary>
+    private sealed class Session
+    {
+        public Session(Bitmap image, CaptureInfo info, RecentCapture? kept)
+        {
+            Doc = new EditorDocument(image);
+            Info = info;
+            Kept = kept;
+        }
+
+        public EditorDocument Doc { get; }
+        public CaptureInfo Info { get; }
+        /// <summary>Its entry in the recent list, or null when it is not kept.</summary>
+        public RecentCapture? Kept { get; }
+        /// <summary>Changed since the last save, copy or upload.</summary>
+        public bool Dirty { get; set; }
+        public bool HasUnsavedEdits => Dirty && Doc.History.CanUndo;
+        /// <summary>Untouched and on disk, so it can be read again when the user comes back to it.</summary>
+        public bool CanReload => Kept is { IsStored: true } && !Doc.History.CanUndo && !Doc.History.CanRedo;
+    }
+
+    private EditorDocument Doc => _session.Doc;
+    private CaptureInfo Info => _session.Info;
+
     /// <summary>Creates the editor. Takes ownership of <paramref name="image"/>.</summary>
-    public EditorForm(AppServices services, Bitmap image, CaptureInfo info)
+    /// <param name="services">Application services.</param>
+    /// <param name="image">The screenshot.</param>
+    /// <param name="info">Its metadata.</param>
+    /// <param name="kept">Its entry in the recent list, or null.</param>
+    /// <param name="isCapture">False for an image file opened by the user: it gets a window without previews.</param>
+    public EditorForm(AppServices services, Bitmap image, CaptureInfo info, RecentCapture? kept = null, bool isCapture = false)
     {
         _services = services;
-        _info = info;
-        _doc = new EditorDocument(image);
+        _isCapture = isCapture;
+        _session = NewSession(image, info, kept);
 
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
@@ -122,7 +156,7 @@ public sealed class EditorForm : Form
         var settings = services.Settings.Current;
 
         // ------------------------------------------------------------ canvas
-        _canvas = new EditorCanvas(_doc)
+        _canvas = new EditorCanvas(Doc)
         {
             Dock = DockStyle.Fill,
             CurrentColor = Color.FromArgb(settings.EditorColorArgb | unchecked((int)0xFF000000)),
@@ -132,7 +166,27 @@ public sealed class EditorForm : Form
         _canvas.SelectionChanged += (_, _) => UpdateCommandStates();
         _canvas.StatusHint += hint => _stHint!.Text = hint ?? string.Empty;
         _canvas.DragOutRequested += (_, _) => RunAction("Drag out", DoDragOut);
-        _doc.History.Changed += (_, _) => { _dirty = true; UpdateCommandStates(); UpdateStatus(); };
+        _strip = new RecentStrip { Dock = DockStyle.Fill, HasUnsavedEdits = HasUnsavedEdits };
+        _strip.Picked += item => RunAction("Open screenshot", () => OpenKept(item));
+        _strip.DeleteClicked += item => RunAction("Delete screenshot", () => AskDeleteKept(item));
+        _btnSaveAll = NewButton("Save all", "\uE74E", "Save all these screenshots, with their annotations, into one folder",
+            (_, _) => RunAction("Save all", AskSaveAll));
+        _btnClearAll = NewButton("Clear all", "\uE74D", "Delete all kept screenshots from the temp folder", (_, _) => RunAction("Clear all", AskClearAll));
+        var sideButtons = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false, BackColor = EditorTheme.Bar2, Padding = new Padding(4, 4, 0, 4),
+        };
+        sideButtons.Controls.AddRange(new Control[] { _btnSaveAll, _btnClearAll });
+        sideButtons.Paint += (_, e) =>
+        {
+            using var line = new Pen(EditorTheme.Border);
+            e.Graphics.DrawLine(line, 0, 0, sideButtons.Width, 0);
+            e.Graphics.DrawLine(line, 0, 0, 0, sideButtons.Height);
+        };
+        _side = new Panel { Dock = DockStyle.Right, Width = 110, Visible = false };
+        _side.Controls.Add(_strip);
+        _side.Controls.Add(sideButtons);
 
         // ------------------------------------------------------------ action bar
         _actionBar = NewBar(EditorTheme.Bar, new Padding(8, 6, 8, 4));
@@ -538,7 +592,7 @@ public sealed class EditorForm : Form
         _status = new StatusStrip { SizingGrip = true, BackColor = EditorTheme.Bar2, Font = Font };
         _stDims = new ToolStripStatusLabel { BorderSides = ToolStripStatusLabelBorderSides.Right };
         _stZoom = new ToolStripStatusLabel { BorderSides = ToolStripStatusLabelBorderSides.Right, IsLink = false };
-        _stZoom.ToolTipText = "Ctrl+wheel zooms · Ctrl+0 fit · Ctrl+1 100%";
+        _stZoom.ToolTipText = "Ctrl+wheel zooms · wheel scrolls · Ctrl+0 fit · Ctrl+1 100%";
         _stFormat = new ToolStripStatusLabel { BorderSides = ToolStripStatusLabelBorderSides.Right };
         _stHint = new ToolStripStatusLabel { ForeColor = EditorTheme.Accent };
         _stLast = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleLeft, IsLink = true, LinkBehavior = LinkBehavior.HoverUnderline };
@@ -548,6 +602,7 @@ public sealed class EditorForm : Form
 
         // Dock order: the fill control first, then outer bars (the last added docks outermost).
         Controls.Add(_canvas);
+        Controls.Add(_side);
         Controls.Add(_toolBar);
         Controls.Add(_linkPanel);
         Controls.Add(_translatePanel);
@@ -559,13 +614,283 @@ public sealed class EditorForm : Form
 
         _services.GroupSave.Changed += OnGroupSaveChanged;
         UpdateGroupUi();
+        _services.Settings.Changed += OnRecentChanged;
+        _services.Recent.Changed += OnRecentChanged;
+        UpdateStrip();
 
         SelectTool(ToolKind.Arrow);
         UpdateSwatches();
         UpdateFormatUi();
         UpdateCommandStates();
         UpdateStatus();
-        SetLast("Enter = Save · Ctrl+C = Copy · Ctrl+U = temp link · Esc = discard", null, false);
+        SetLast(DefaultHint, null, false);
+    }
+
+    private const string DefaultHint = "Enter = Save · Ctrl+C = Copy · Ctrl+U = temp link · Esc = discard";
+
+    // ================================================================= several screenshots in one window
+
+    private Session NewSession(Bitmap image, CaptureInfo info, RecentCapture? kept)
+    {
+        var session = new Session(image, info, kept);
+        session.Doc.History.Changed += (_, _) =>
+        {
+            session.Dirty = true;
+            if (!ReferenceEquals(session, _session)) return;
+            UpdateCommandStates();
+            UpdateStatus();
+            _strip.Invalidate();
+        };
+        _sessions.Add(session);
+        return session;
+    }
+
+    /// <summary>The previews are on, so every screenshot of this window can be reached again.</summary>
+    private bool StripWanted => _isCapture && _services.Settings.Current is { KeepRecentCaptures: true, ShowRecentStrip: true };
+
+    /// <summary>
+    /// Whether a new screenshot may take this window over. Not while it is closing or a dialog is open on it,
+    /// and not when that would put unsaved annotations out of reach.
+    /// </summary>
+    internal bool CanTakeCapture =>
+        _isCapture && !IsDisposed && !_closeConfirmed && EditorNative.IsWindowEnabled(Handle)
+        && (!_session.HasUnsavedEdits && !_canvas.IsEditingText || (StripWanted && IsListed(_session)));
+
+    /// <summary>The user can come back to it through the previews.</summary>
+    private bool IsListed(Session s) => s.Kept is not null && _services.Recent.Items.Contains(s.Kept);
+
+    /// <summary>Shows a new screenshot in this window. Takes ownership of <paramref name="image"/>.</summary>
+    internal void ShowCapture(Bitmap image, CaptureInfo info, RecentCapture? kept)
+    {
+        SwitchTo(NewSession(image, info, kept));
+        GrowToFit();
+        _canvas.FitToWindow();
+    }
+
+    internal void ShowStatus(string? text) => SetLast(text ?? DefaultHint, null, false);
+
+    /// <summary>The recent entry of the open screenshot.</summary>
+    internal RecentCapture? CurrentKept => _session.Kept;
+
+    internal EditorDocument CurrentDocument => Doc;
+
+    /// <summary>Opens a screenshot of the recent list, with its annotations if it was edited in this window.</summary>
+    internal void OpenKept(RecentCapture item)
+    {
+        if (ReferenceEquals(item, _session.Kept)) return;
+        var session = _sessions.Find(s => ReferenceEquals(s.Kept, item));
+        if (session is null)
+        {
+            if (!item.IsStored) { ShowError("This screenshot is still being written. Try again in a moment."); return; }
+            Bitmap image;
+            try { image = Ui.LoadBitmapNoLock(item.Path); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                _services.Recent.Remove(item);
+                ShowError("This screenshot is no longer in the temp folder.");
+                return;
+            }
+            session = NewSession(image, item.Info, item);
+        }
+        SwitchTo(session);
+        _canvas.FitToWindow();
+        ShowStatus(null);
+        _canvas.Focus();
+    }
+
+    /// <summary>Opens the next newer (-1) or older (+1) screenshot.</summary>
+    private void StepKept(int direction)
+    {
+        if (!StripWanted) return;
+        var items = _services.Recent.Items;
+        int index = -1;
+        for (int i = 0; i < items.Count; i++)
+            if (ReferenceEquals(items[i], _session.Kept)) index = i;
+        int next = index + direction;
+        if (next >= 0 && next < items.Count) OpenKept(items[next]);
+    }
+
+    private void SwitchTo(Session next)
+    {
+        CommitPendingText();
+        _canvas.ActiveTool.Cancel();
+        // An AI answer belongs to the screenshot it was asked about. An upload goes on: its link is copied anyway.
+        _translateCts?.Cancel();
+        _translatePanel.Visible = false;
+        if (_uploadCts is null) _linkPanel.Visible = false;
+
+        _session = next;
+        _canvas.SetDocument(next.Doc);
+        // Only edited screenshots stay in memory; the others are read from disk again.
+        foreach (var s in _sessions.Where(s => !ReferenceEquals(s, next) && (s.CanReload || (!IsListed(s) && !s.HasUnsavedEdits))).ToList())
+        {
+            _sessions.Remove(s);
+            s.Doc.Dispose();
+        }
+        UpdateCommandStates();
+        UpdateStatus();
+        UpdateStrip();
+    }
+
+    private bool HasUnsavedEdits(RecentCapture item) =>
+        _sessions.Exists(s => ReferenceEquals(s.Kept, item) && s.HasUnsavedEdits);
+
+    private void OnRecentChanged(object? sender, EventArgs e)
+    {
+        if (!IsDisposed) UpdateStrip();
+    }
+
+    private void UpdateStrip()
+    {
+        bool show = StripWanted;
+        if (show) _strip.Update(_services.Recent.Items, _session.Kept);
+        if (_side.Visible != show) _side.Visible = show;
+        _btnSaveAll.Enabled = _btnClearAll.Enabled = !_savingAll && _services.Recent.Items.Count > 0;
+    }
+
+    // ================================================================= delete / save all kept screenshots
+
+    private bool Confirm(string question) =>
+        MessageBox.Show(this, question, "QuickShot", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
+    private void AskDeleteKept(RecentCapture item)
+    {
+        string unsaved = HasUnsavedEdits(item) ? "\nIts annotations are not saved yet." : "";
+        if (Confirm($"Delete this screenshot?\n\n{RecentStrip.Describe(item)}{unsaved}\n\nCopies you saved elsewhere stay."))
+            DeleteKept(item);
+    }
+
+    /// <summary>Deletes one kept screenshot. If it is the open one, the next one opens; after the last one the window closes.</summary>
+    internal void DeleteKept(RecentCapture item)
+    {
+        var items = _services.Recent.Items.ToList();
+        int index = items.IndexOf(item);
+        _services.Recent.Delete(item);
+        if (ReferenceEquals(item, _session.Kept))
+        {
+            // The older neighbour first, then the newer ones.
+            foreach (var next in items.Skip(index + 1).Concat(items.Take(Math.Max(0, index)).Reverse()))
+            {
+                OpenKept(next);
+                if (ReferenceEquals(next, _session.Kept)) break;
+            }
+            if (ReferenceEquals(item, _session.Kept)) { CloseWithoutAsking(); return; }
+        }
+        ForgetDeleted();
+        SetLast("Screenshot deleted", null, false);
+    }
+
+    private void AskClearAll()
+    {
+        int count = _services.Recent.CountAll();
+        if (count == 0) return;
+        int unsaved = UnsavedCount;
+        string note = unsaved == 0 ? "" : $"\n{unsaved} of them {(unsaved == 1 ? "has" : "have")} annotations that are not saved yet.";
+        string what = count == 1 ? "the 1 kept screenshot" : $"all {count} kept screenshots";
+        if (Confirm($"Delete {what} from the temp folder?{note}\n\nCopies you saved elsewhere stay.")) ClearAll();
+    }
+
+    /// <summary>Deletes every kept screenshot and closes the window.</summary>
+    internal void ClearAll()
+    {
+        int failed = _services.Recent.DeleteAll();
+        if (failed > 0)
+        {
+            ShowError($"{failed} screenshot{(failed == 1 ? "" : "s")} could not be deleted (in use by another program?).");
+            return;
+        }
+        CloseWithoutAsking();
+    }
+
+    private void CloseWithoutAsking()
+    {
+        _closeConfirmed = true;
+        BeginInvoke(new Action(Close));
+    }
+
+    /// <summary>Frees the deleted screenshots this window still holds, except the open one.</summary>
+    private void ForgetDeleted()
+    {
+        foreach (var s in _sessions.Where(s => !ReferenceEquals(s, _session) && s.Kept is { Deleted: true }).ToList())
+        {
+            _sessions.Remove(s);
+            s.Doc.Dispose();
+        }
+    }
+
+    private async void AskSaveAll()
+    {
+        var group = _services.GroupSave;
+        var folder = group.IsActive ? group.Folder : PickGroupFolder();
+        if (folder is null) { _canvas.Focus(); return; }
+        try { await SaveAllAsync(folder); }
+        catch (Exception ex)
+        {
+            Log.Error("Saving all screenshots failed", ex);
+            if (!IsDisposed) ShowError("Save all failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>Saves every listed screenshot into the folder, oldest first, with the annotations made in this window.</summary>
+    internal async Task SaveAllAsync(string folder)
+    {
+        if (_savingAll) return;
+        CommitPendingText();
+        var items = _services.Recent.Items.Reverse().ToList();
+        int saved = 0;
+        _savingAll = true;
+        UpdateStrip();
+        try
+        {
+            foreach (var item in items)
+            {
+                if (IsDisposed) break;
+                if (item.Deleted) continue;
+                SetLast($"Saving {saved + 1} of {items.Count}…", null, false);
+                try
+                {
+                    var session = _sessions.Find(s => ReferenceEquals(s.Kept, item));
+                    using var image = session is not null
+                        ? session.Doc.RenderFlattened()
+                        : await Task.Run(() => Ui.LoadBitmapNoLock(item.Path));
+                    var group = _services.GroupSave;
+                    if (group.IsActive && string.Equals(group.Folder, folder, StringComparison.OrdinalIgnoreCase)) group.Save(image, item.Info);
+                    else _services.Output.SaveToFolder(image, item.Info, folder);
+                    if (session is not null) session.Dirty = false;
+                    saved++;
+                }
+                catch (Exception ex) { Log.Error($"Saving '{item.Path}' to '{folder}' failed", ex); }
+                await Task.Delay(1); // lets the window breathe between two files
+            }
+        }
+        finally
+        {
+            _savingAll = false;
+            if (!IsDisposed) { UpdateStrip(); _strip.Invalidate(); }
+        }
+
+        string result = saved == items.Count ? $"All {saved} screenshots saved: {folder}" : $"{saved} of {items.Count} screenshots saved: {folder}";
+        if (!IsDisposed)
+        {
+            if (saved == items.Count) SetLast(result, folder, false);
+            else ShowError(result);
+        }
+        _services.Notifications.Show(saved == items.Count ? "Screenshots saved" : "Not all screenshots were saved", result,
+            saved == items.Count ? NotificationKind.Success : NotificationKind.Warning, () => Ui.OpenFolder(folder));
+    }
+
+    /// <summary>Makes the window larger (never smaller) when the new screenshot needs it; it stays on its monitor.</summary>
+    private void GrowToFit()
+    {
+        if (WindowState != FormWindowState.Normal) return;
+        var wa = Screen.FromControl(this).WorkingArea;
+        var wanted = WantedSize(wa);
+        int w = Math.Max(Width, wanted.Width), h = Math.Max(Height, wanted.Height);
+        if (w == Width && h == Height) return;
+        int x = Math.Clamp(Left - (w - Width) / 2, wa.Left, Math.Max(wa.Left, wa.Right - w));
+        int y = Math.Clamp(Top - (h - Height) / 2, wa.Top, Math.Max(wa.Top, wa.Bottom - h));
+        Bounds = new Rectangle(x, y, w, h);
     }
 
     // ================================================================= construction helpers
@@ -637,18 +962,10 @@ public sealed class EditorForm : Form
         try
         {
             _placedDpi = DeviceDpi;
-            var b = _info.Bounds;
+            var b = Info.Bounds;
             var screen = b.Width > 0 && b.Height > 0 ? Screen.FromRectangle(b) : Screen.FromPoint(Cursor.Position);
             var wa = screen.WorkingArea;
-            int maxW = (int)(wa.Width * 0.85), maxH = (int)(wa.Height * 0.85);
-            int chromeW = Width - _canvas.ClientSize.Width;
-            int chromeH = Height - _canvas.ClientSize.Height;
-            int pad = LogicalToDeviceUnits(32) + SystemInformation.VerticalScrollBarWidth;
-            int barW = _actionBar.GetPreferredSize(new Size(int.MaxValue, 0)).Width + (Width - ClientSize.Width);
-            int w = Math.Max(_doc.Size.Width + pad + chromeW, barW);
-            int h = _doc.Size.Height + pad + chromeH;
-            w = Math.Max(Math.Min(w, maxW), Math.Min(MinimumSize.Width, wa.Width));
-            h = Math.Max(Math.Min(h, maxH), Math.Min(MinimumSize.Height, wa.Height));
+            var (w, h) = WantedSize(wa);
             var center = b.Width > 0 ? new Point(b.X + b.Width / 2, b.Y + b.Height / 2) : new Point(wa.X + wa.Width / 2, wa.Y + wa.Height / 2);
             int x = Math.Clamp(center.X - w / 2, wa.Left, Math.Max(wa.Left, wa.Right - w));
             int y = Math.Clamp(center.Y - h / 2, wa.Top, Math.Max(wa.Top, wa.Bottom - h));
@@ -658,6 +975,20 @@ public sealed class EditorForm : Form
         {
             Log.Warn("Editor placement failed", ex);
         }
+    }
+
+    /// <summary>Window size that shows the whole screenshot at 100%, at most 85% of the working area.</summary>
+    private (int Width, int Height) WantedSize(Rectangle wa)
+    {
+        int maxW = (int)(wa.Width * 0.85), maxH = (int)(wa.Height * 0.85);
+        int chromeW = Width - _canvas.Width;
+        int chromeH = Height - _canvas.Height;
+        int pad = LogicalToDeviceUnits(32) + SystemInformation.VerticalScrollBarWidth;
+        int barW = _actionBar.GetPreferredSize(new Size(int.MaxValue, 0)).Width + (Width - ClientSize.Width);
+        int w = Math.Max(Doc.Size.Width + pad + chromeW, barW);
+        int h = Doc.Size.Height + pad + chromeH;
+        return (Math.Max(Math.Min(w, maxW), Math.Min(MinimumSize.Width, wa.Width)),
+                Math.Max(Math.Min(h, maxH), Math.Min(MinimumSize.Height, wa.Height)));
     }
 
     // ================================================================= keyboard
@@ -781,6 +1112,8 @@ public sealed class EditorForm : Form
             case Keys.Control | Keys.Z: Undo(); return true;
             case Keys.Control | Keys.Y: case Keys.Control | Keys.Shift | Keys.Z: Redo(); return true;
             case Keys.Delete: DeleteSelected(); return true;
+            case Keys.PageUp: RunAction("Newer screenshot", () => StepKept(-1)); return true;
+            case Keys.PageDown: RunAction("Older screenshot", () => StepKept(+1)); return true;
         }
 
         if (mods == Keys.None)
@@ -840,7 +1173,7 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex) { Log.Warn("Saving editor colour failed", ex); }
         if (_canvas.Selected is { } sel and not EffectAnnotation && sel.Color.ToArgb() != color.ToArgb())
-            _doc.History.Execute(new StyleCommand(_doc, sel, color, sel.StrokeWidth));
+            Doc.History.Execute(new StyleCommand(Doc, sel, color, sel.StrokeWidth));
         _canvas.Focus();
     }
 
@@ -869,26 +1202,26 @@ public sealed class EditorForm : Form
         }
         catch (Exception ex) { Log.Warn("Saving stroke width failed", ex); }
         if (!_suppressStyleCommands && _canvas.Selected is { } sel && sel.StrokeWidth != w)
-            _doc.History.Execute(new StyleCommand(_doc, sel, sel.Color, w));
+            Doc.History.Execute(new StyleCommand(Doc, sel, sel.Color, w));
     }
 
     private void Undo()
     {
         if (_canvas.ActiveTool.IsBusy || _canvas.ActiveTool.HasPendingOperation) _canvas.ActiveTool.Cancel();
-        _doc.History.Undo();
+        Doc.History.Undo();
     }
 
     private void Redo()
     {
         if (_canvas.ActiveTool.IsBusy) return;
-        _doc.History.Redo();
+        Doc.History.Redo();
     }
 
     private void DeleteSelected()
     {
         if (_canvas.Selected is not { } sel) return;
         _canvas.Selected = null;
-        _doc.History.Execute(new RemoveAnnotationCommand(_doc, sel));
+        Doc.History.Execute(new RemoveAnnotationCommand(Doc, sel));
     }
 
     // ================================================================= format
@@ -937,17 +1270,17 @@ public sealed class EditorForm : Form
 
     private void UpdateStatus()
     {
-        var size = _doc.Size;
+        var size = Doc.Size;
         _stDims.Text = $"{size.Width} × {size.Height}";
         _stZoom.Text = $"{_canvas.Zoom * 100:0}%";
-        string title = string.IsNullOrWhiteSpace(_info.WindowTitle) ? "" : $" — {_info.WindowTitle}";
+        string title = string.IsNullOrWhiteSpace(Info.WindowTitle) ? "" : $" — {Info.WindowTitle}";
         Text = $"{AppPaths.AppNameWithVersion} · {size.Width} × {size.Height}{title}";
     }
 
     private void UpdateCommandStates()
     {
-        _btnUndo.Enabled = _doc.History.CanUndo;
-        _btnRedo.Enabled = _doc.History.CanRedo;
+        _btnUndo.Enabled = Doc.History.CanUndo;
+        _btnRedo.Enabled = Doc.History.CanRedo;
         _btnDelete.Enabled = _canvas.Selected is not null;
         if (_canvas.Selected is { } sel && sel.StrokeWidth >= 1 && sel.StrokeWidth <= 20)
         {
@@ -1001,7 +1334,7 @@ public sealed class EditorForm : Form
     public Bitmap RenderFlattened()
     {
         CommitPendingText();
-        return _doc.RenderFlattened();
+        return Doc.RenderFlattened();
     }
 
     private void DoSave()
@@ -1009,8 +1342,8 @@ public sealed class EditorForm : Form
         using var img = RenderFlattened();
         var group = _services.GroupSave;
         bool toGroup = group.IsActive;
-        var path = toGroup ? group.Save(img, _info) : _services.Output.SaveToDefaultFolder(img, _info);
-        _dirty = false;
+        var path = toGroup ? group.Save(img, Info) : _services.Output.SaveToDefaultFolder(img, Info);
+        _session.Dirty = false;
         SetLast("Saved: " + path, path, false);
         // A group save is silent: the Save button already names the folder, so no toast per shot.
         if (!toGroup)
@@ -1095,9 +1428,9 @@ public sealed class EditorForm : Form
     private void DoSaveAs()
     {
         using var img = RenderFlattened();
-        var path = _services.Output.SaveAs(img, _info, this);
+        var path = _services.Output.SaveAs(img, Info, this);
         if (path is null) return;
-        _dirty = false;
+        _session.Dirty = false;
         SetLast("Saved: " + path, path, false);
         _services.Notifications.Show("Screenshot saved", path, NotificationKind.Success, () => ShowInExplorer(path));
         if (!s_keepOpen) CloseEditor();
@@ -1107,7 +1440,7 @@ public sealed class EditorForm : Form
     {
         using var img = RenderFlattened();
         _services.Output.CopyImageToClipboard(img);
-        _dirty = false;
+        _session.Dirty = false;
         SetLast("Image copied to the clipboard", null, false);
         if (!s_keepOpen) CloseEditor();
     }
@@ -1115,12 +1448,8 @@ public sealed class EditorForm : Form
     private void DoTempFile()
     {
         using var img = RenderFlattened();
-        var path = _services.Output.SaveToTemp(img, _info);
-        var data = new DataObject();
-        data.SetText(path, TextDataFormat.UnicodeText);
-        data.SetFileDropList(new StringCollection { path });
-        Clipboard.SetDataObject(data, true, 5, 100);
-        _dirty = false;
+        var path = _services.Output.CopyTempFileToClipboard(img, Info);
+        _session.Dirty = false;
         SetLast("Temp file copied: " + path, path, false);
         _services.Notifications.Show("Temp file copied", "Path and file are on the clipboard:\n" + path, NotificationKind.Success, () => ShowInExplorer(path));
     }
@@ -1129,10 +1458,10 @@ public sealed class EditorForm : Form
     {
         using var img = RenderFlattened();
         Rectangle? bounds = null;
-        if (_info.Bounds.Width > 0 && _info.Bounds.Height > 0)
-            bounds = new Rectangle(_info.Bounds.X + _doc.CropOffset.X, _info.Bounds.Y + _doc.CropOffset.Y, img.Width, img.Height);
+        if (Info.Bounds.Width > 0 && Info.Bounds.Height > 0)
+            bounds = new Rectangle(Info.Bounds.X + Doc.CropOffset.X, Info.Bounds.Y + Doc.CropOffset.Y, img.Width, img.Height);
         _services.Pins.Pin(img, bounds);
-        _dirty = false;
+        _session.Dirty = false;
         CloseEditor();
     }
 
@@ -1145,6 +1474,7 @@ public sealed class EditorForm : Form
         }
         var cts = new CancellationTokenSource();
         _uploadCts = cts;
+        var session = _session; // the user may open another screenshot while this one uploads
         Bitmap? img = null;
         try
         {
@@ -1153,12 +1483,13 @@ public sealed class EditorForm : Form
             _btnLink.Text = "Uploading…";
             _tips.SetToolTip(_btnLink, "Click to cancel the upload");
             img = RenderFlattened();
-            var result = await _services.Upload.UploadAsync(img, _info, cts.Token);
+            var result = await _services.Upload.UploadAsync(img, Info, cts.Token);
             if (IsDisposed) return;
             if (result.Success && !string.IsNullOrEmpty(result.Url))
             {
                 ClipboardText(result.Url);
-                _dirty = false;
+                session.Dirty = false;
+                _strip.Invalidate();
                 ShowLinkSuccess(result.Url, provider);
                 SetLast("Link: " + result.Url, result.Url, true);
                 var url = result.Url;
@@ -1897,7 +2228,7 @@ public sealed class EditorForm : Form
     {
         string path;
         using (var img = RenderFlattened())
-            path = _services.Output.SaveToTemp(img, _info);
+            path = _services.Output.SaveToTemp(img, Info);
         var data = new DataObject();
         data.SetFileDropList(new StringCollection { path });
         DoDragDrop(data, DragDropEffects.Copy);
@@ -1905,16 +2236,31 @@ public sealed class EditorForm : Form
 
     private void Discard()
     {
-        if (_dirty && _doc.History.CanUndo && !ConfirmDiscard()) return;
-        CloseEditor();
+        if (UnsavedCount > 0 && !ConfirmDiscard()) return;
+        _closeConfirmed = true;
+        BeginInvoke(new Action(Close));
     }
 
     private bool ConfirmDiscard() =>
-        MessageBox.Show(this, "Discard your annotations? They haven't been saved, copied or uploaded.", "QuickShot",
+        MessageBox.Show(this, UnsavedCount > 1
+                ? $"Discard your annotations on {UnsavedCount} screenshots? They haven't been saved, copied or uploaded."
+                : _session.HasUnsavedEdits
+                    ? "Discard your annotations? They haven't been saved, copied or uploaded."
+                    : "Discard your annotations on another screenshot (orange dot)? They haven't been saved, copied or uploaded.",
+            "QuickShot",
             MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 
+    private int UnsavedCount => _sessions.Count(s => s.HasUnsavedEdits);
+
+    /// <summary>Closes after Save, Copy or Pin, unless other screenshots here still have unsaved annotations.</summary>
     private void CloseEditor()
     {
+        if (UnsavedCount > 0)
+        {
+            _strip.Invalidate();
+            _stHint.Text = $"Still open: {UnsavedCount} other screenshot{(UnsavedCount == 1 ? "" : "s")} with unsaved annotations";
+            return;
+        }
         _closeConfirmed = true;
         BeginInvoke(new Action(Close));
     }
@@ -1944,7 +2290,7 @@ public sealed class EditorForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (!_closeConfirmed && e.CloseReason == CloseReason.UserClosing && _dirty && _doc.History.CanUndo)
+        if (!_closeConfirmed && e.CloseReason == CloseReason.UserClosing && UnsavedCount > 0)
         {
             if (!ConfirmDiscard()) { e.Cancel = true; return; }
         }
@@ -1964,8 +2310,10 @@ public sealed class EditorForm : Form
         if (disposing)
         {
             _services.GroupSave.Changed -= OnGroupSaveChanged;
+            _services.Settings.Changed -= OnRecentChanged;
+            _services.Recent.Changed -= OnRecentChanged;
             _tips.Dispose();
-            _doc.Dispose();
+            foreach (var session in _sessions) session.Doc.Dispose();
         }
         base.Dispose(disposing);
     }
