@@ -181,14 +181,32 @@ public sealed partial class OutputService : IOutputService
     }
 
     /// <inheritdoc />
-    public string CopyTempFileToClipboard(Image image, CaptureInfo info)
+    public string CopyTempFileToClipboard(Image image, CaptureInfo info, string? replace = null)
     {
-        var path = SaveToTemp(image, info);
+        var path = TryReplaceTemp(image, replace) ? replace! : SaveToTemp(image, info);
         var data = new DataObject();
         data.SetText(path, TextDataFormat.UnicodeText);
         data.SetFileDropList(new StringCollection { path });
         Clipboard.SetDataObject(data, true, 5, 100);
         return path;
+    }
+
+    /// <summary>Writes over an earlier temp file. False when it is gone, in use or of another format.</summary>
+    private bool TryReplaceTemp(Image image, string? path)
+    {
+        if (path is null || !File.Exists(path)
+            || !string.Equals(Path.GetExtension(path), FileExtension, StringComparison.OrdinalIgnoreCase)) return false;
+        var bytes = Encode(image);
+        try
+        {
+            File.WriteAllBytes(path, bytes);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Could not replace '{path}', writing a new temp file.", ex);
+            return false;
+        }
     }
 
     /// <inheritdoc />

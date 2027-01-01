@@ -102,6 +102,8 @@ public sealed class EditorForm : Form
     private readonly Panel _side;
     private readonly EditorButton _btnSaveAll, _btnClearAll;
     private bool _savingAll;
+    /// <summary>Runs shortly after an edit, so several quick edits are copied once.</summary>
+    private readonly System.Windows.Forms.Timer _autoCopy = new() { Interval = 400 };
 
     private enum AiTask { Translate, Explain, Ask }
 
@@ -121,6 +123,8 @@ public sealed class EditorForm : Form
         public RecentCapture? Kept { get; }
         /// <summary>Changed since the last save, copy or upload.</summary>
         public bool Dirty { get; set; }
+        /// <summary>The temp file auto-copy wrote for the edited version; later edits replace it.</summary>
+        public string? EditedTempFile { get; set; }
         public bool HasUnsavedEdits => Dirty && Doc.History.CanUndo;
         /// <summary>Untouched and on disk, so it can be read again when the user comes back to it.</summary>
         public bool CanReload => Kept is { IsStored: true } && !Doc.History.CanUndo && !Doc.History.CanRedo;
@@ -163,6 +167,10 @@ public sealed class EditorForm : Form
             StrokeWidth = Math.Clamp(settings.EditorStrokeWidth, 1, 20),
         };
         _canvas.ZoomChanged += (_, _) => UpdateStatus();
+        _autoCopy.Tick += (_, _) =>
+        {
+            if (MouseButtons == MouseButtons.None) FlushAutoCopy(); // not in the middle of drawing the next one
+        };
         _canvas.SelectionChanged += (_, _) => UpdateCommandStates();
         _canvas.StatusHint += hint => _stHint!.Text = hint ?? string.Empty;
         _canvas.DragOutRequested += (_, _) => RunAction("Drag out", DoDragOut);
@@ -640,9 +648,41 @@ public sealed class EditorForm : Form
             UpdateCommandStates();
             UpdateStatus();
             _strip.Invalidate();
+            ScheduleAutoCopy();
         };
         _sessions.Add(session);
         return session;
+    }
+
+    /// <summary>An edited screenshot goes to the clipboard again, the way Settings > Auto-copy says.</summary>
+    private void ScheduleAutoCopy()
+    {
+        _autoCopy.Stop();
+        if (_isCapture && _services.Settings.Current.ClipboardAfterCapture != CaptureClipboard.Off) _autoCopy.Start();
+    }
+
+    /// <summary>Copies the edited screenshot now, if an edit is still waiting to be copied.</summary>
+    private void FlushAutoCopy()
+    {
+        if (!_autoCopy.Enabled) return;
+        _autoCopy.Stop();
+        RunAction("Auto-copy", () =>
+        {
+            // Not RenderFlattened(): that would end a text the user is still typing.
+            using var img = Doc.RenderFlattened();
+            switch (_services.Settings.Current.ClipboardAfterCapture)
+            {
+                case CaptureClipboard.Image:
+                    _services.Output.CopyImageToClipboard(img);
+                    SetLast("Image copied with your changes", null, false);
+                    break;
+                case CaptureClipboard.TempFile:
+                    var path = _services.Output.CopyTempFileToClipboard(img, Info, _session.EditedTempFile);
+                    _session.EditedTempFile = path;
+                    SetLast("Temp file copied with your changes: " + path, path, false);
+                    break;
+            }
+        });
     }
 
     /// <summary>The previews are on, so every screenshot of this window can be reached again.</summary>
@@ -692,6 +732,8 @@ public sealed class EditorForm : Form
             }
             session = NewSession(image, item.Info, item);
         }
+        CommitPendingText();
+        FlushAutoCopy();
         SwitchTo(session);
         _canvas.FitToWindow();
         ShowStatus(null);
@@ -713,6 +755,7 @@ public sealed class EditorForm : Form
     private void SwitchTo(Session next)
     {
         CommitPendingText();
+        _autoCopy.Stop(); // a new capture is already on the clipboard; the old one must not replace it
         _canvas.ActiveTool.Cancel();
         // An AI answer belongs to the screenshot it was asked about. An upload goes on: its link is copied anyway.
         _translateCts?.Cancel();
@@ -1149,6 +1192,7 @@ public sealed class EditorForm : Form
     protected override void OnDeactivate(EventArgs e)
     {
         base.OnDeactivate(e);
+        FlushAutoCopy(); // the user may paste in the other window at once
         if (_canvas.SpaceHeld) { _canvas.SpaceHeld = false; _canvas.RefreshCursor(); }
     }
 
@@ -1439,6 +1483,7 @@ public sealed class EditorForm : Form
     private void DoCopy()
     {
         using var img = RenderFlattened();
+        _autoCopy.Stop();
         _services.Output.CopyImageToClipboard(img);
         _session.Dirty = false;
         SetLast("Image copied to the clipboard", null, false);
@@ -1448,6 +1493,7 @@ public sealed class EditorForm : Form
     private void DoTempFile()
     {
         using var img = RenderFlattened();
+        _autoCopy.Stop();
         var path = _services.Output.CopyTempFileToClipboard(img, Info);
         _session.Dirty = false;
         SetLast("Temp file copied: " + path, path, false);
@@ -2237,16 +2283,17 @@ public sealed class EditorForm : Form
     private void Discard()
     {
         if (UnsavedCount > 0 && !ConfirmDiscard()) return;
+        _autoCopy.Stop();
         _closeConfirmed = true;
         BeginInvoke(new Action(Close));
     }
 
     private bool ConfirmDiscard() =>
         MessageBox.Show(this, UnsavedCount > 1
-                ? $"Discard your annotations on {UnsavedCount} screenshots? They haven't been saved, copied or uploaded."
+                ? $"Discard your annotations on {UnsavedCount} screenshots? They haven't been saved."
                 : _session.HasUnsavedEdits
-                    ? "Discard your annotations? They haven't been saved, copied or uploaded."
-                    : "Discard your annotations on another screenshot (orange dot)? They haven't been saved, copied or uploaded.",
+                    ? "Discard your annotations? They haven't been saved."
+                    : "Discard your annotations on another screenshot (orange dot)? They haven't been saved.",
             "QuickShot",
             MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 
@@ -2267,8 +2314,11 @@ public sealed class EditorForm : Form
 
     // ================================================================= helpers
 
-    private static void ClipboardText(string text) =>
+    private void ClipboardText(string text)
+    {
+        _autoCopy.Stop(); // text or a link the user asked for wins over a waiting auto-copy
         Clipboard.SetDataObject(new DataObject(DataFormats.UnicodeText, text), true, 5, 100);
+    }
 
     private static void OpenUrl(string url)
     {
@@ -2293,7 +2343,9 @@ public sealed class EditorForm : Form
         if (!_closeConfirmed && e.CloseReason == CloseReason.UserClosing && UnsavedCount > 0)
         {
             if (!ConfirmDiscard()) { e.Cancel = true; return; }
+            _autoCopy.Stop();
         }
+        FlushAutoCopy();
         _uploadCts?.Cancel();
         _translateCts?.Cancel();
         base.OnFormClosing(e);
@@ -2313,6 +2365,7 @@ public sealed class EditorForm : Form
             _services.Settings.Changed -= OnRecentChanged;
             _services.Recent.Changed -= OnRecentChanged;
             _tips.Dispose();
+            _autoCopy.Dispose();
             foreach (var session in _sessions) session.Doc.Dispose();
         }
         base.Dispose(disposing);

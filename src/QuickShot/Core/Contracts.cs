@@ -66,7 +66,10 @@ public interface IOutputService
     string SaveToTemp(Image image, CaptureInfo info);
     void CopyImageToClipboard(Image image);
     /// <summary>Saves to the temp folder and puts both the path and the file on the clipboard. Returns the path. UI thread only.</summary>
-    string CopyTempFileToClipboard(Image image, CaptureInfo info);
+    /// <param name="image">The screenshot.</param>
+    /// <param name="info">Its metadata.</param>
+    /// <param name="replace">A temp file from an earlier call to write over, or null for a new file.</param>
+    string CopyTempFileToClipboard(Image image, CaptureInfo info, string? replace = null);
 }
 
 /// <summary>The screenshots kept in the temp folder. UI thread only.</summary>
